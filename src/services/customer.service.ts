@@ -2,34 +2,44 @@ import { pool } from '../db/pool';
 import { Customer } from '../models/conversation';
 
 export class CustomerService {
-  async findByPhone(phone: string): Promise<Customer | null> {
+  async findByContact(phone: string, whatsappJid: string): Promise<Customer | null> {
     const rows = await pool.query(
-      'SELECT id, phone, full_name AS fullName, nit, business_name AS businessName FROM customers WHERE phone = ? LIMIT 1',
+      'SELECT id, phone, whatsapp_jid AS whatsappJid, full_name AS fullName, nit, business_name AS businessName FROM customers WHERE phone = ? LIMIT 1',
       [phone]
     );
 
-    if (rows.length === 0) {
+    if (rows.length > 0) {
+      return rows[0] as Customer;
+    }
+
+    const fallbackRows = await pool.query(
+      'SELECT id, phone, whatsapp_jid AS whatsappJid, full_name AS fullName, nit, business_name AS businessName FROM customers WHERE whatsapp_jid = ? LIMIT 1',
+      [whatsappJid]
+    );
+
+    if (fallbackRows.length === 0) {
       return null;
     }
 
-    return rows[0] as Customer;
+    return fallbackRows[0] as Customer;
   }
 
-  async upsertCustomer(phone: string, fullName: string, nit: string, businessName: string): Promise<Customer> {
+  async upsertCustomer(phone: string, whatsappJid: string, fullName: string, nit: string, businessName: string): Promise<Customer> {
     await pool.query(
       `
-        INSERT INTO customers (phone, full_name, nit, business_name)
-        VALUES (?, ?, ?, ?)
-        ON DUPLICATE KEY UPDATE
-          full_name = VALUES(full_name),
-          nit = VALUES(nit),
-          business_name = VALUES(business_name),
+        INSERT INTO customers (phone, whatsapp_jid, full_name, nit, business_name)
+        VALUES (?, ?, ?, ?, ?)
+        ON CONFLICT(phone) DO UPDATE SET
+          whatsapp_jid = excluded.whatsapp_jid,
+          full_name = excluded.full_name,
+          nit = excluded.nit,
+          business_name = excluded.business_name,
           updated_at = CURRENT_TIMESTAMP
       `,
-      [phone, fullName, nit, businessName]
+      [phone, whatsappJid, fullName, nit, businessName]
     );
 
-    const customer = await this.findByPhone(phone);
+    const customer = await this.findByContact(phone, whatsappJid);
     if (!customer) {
       throw new Error('No se pudo leer el cliente después de guardarlo');
     }

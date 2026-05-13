@@ -1,13 +1,12 @@
-import { PoolConnection } from 'mariadb';
 import { appConfig } from '../config/env';
-import { pool } from '../db/pool';
+import { pool, SqliteConnection } from '../db/pool';
 import { Appointment } from '../models/conversation';
-import { buildReminderTimestamp, nowInBusinessZone } from '../utils/datetime';
+import { buildReminderTimestamp, formatDatabaseDateTime, formatBusinessDateTime, nowInBusinessZone } from '../utils/datetime';
 
 const reminderMinutes = [30, 20, 5];
 
 export class AppointmentService {
-  async countForCustomerOnDate(customerId: number, appointmentDate: string, connection?: PoolConnection): Promise<number> {
+  async countForCustomerOnDate(customerId: number, appointmentDate: string, connection?: SqliteConnection): Promise<number> {
     const executor = connection ?? pool;
     const rows = await executor.query(
       `
@@ -23,7 +22,7 @@ export class AppointmentService {
     return Number(rows[0]?.total ?? 0);
   }
 
-  async countForSlot(appointmentDate: string, appointmentHour: number, connection?: PoolConnection): Promise<number> {
+  async countForSlot(appointmentDate: string, appointmentHour: number, connection?: SqliteConnection): Promise<number> {
     const executor = connection ?? pool;
     const rows = await executor.query(
       `
@@ -62,12 +61,33 @@ export class AppointmentService {
                a.start_at AS startAt, a.status
         FROM appointments a
         INNER JOIN customers c ON c.id = a.customer_id
-        WHERE c.phone = ?
+        WHERE (c.phone = ? OR c.whatsapp_jid = ?)
           AND a.status = 'booked'
         ORDER BY a.start_at ASC
         LIMIT 1
       `,
-      [phone]
+      [phone, phone]
+    );
+
+    if (rows.length === 0) {
+      return null;
+    }
+
+    return rows[0] as Appointment;
+  }
+
+  async getActiveAppointmentByCustomerId(customerId: number): Promise<Appointment | null> {
+    const rows = await pool.query(
+      `
+        SELECT id, customer_id AS customerId, appointment_date AS appointmentDate, appointment_hour AS appointmentHour,
+               start_at AS startAt, status
+        FROM appointments
+        WHERE customer_id = ?
+          AND status = 'booked'
+        ORDER BY start_at ASC
+        LIMIT 1
+      `,
+      [customerId]
     );
 
     if (rows.length === 0) {
@@ -102,7 +122,7 @@ export class AppointmentService {
           INSERT INTO appointments (customer_id, appointment_date, appointment_hour, start_at, status)
           VALUES (?, ?, ?, ?, 'booked')
         `,
-        [customerId, appointmentDate, appointmentHour, startAt]
+        [customerId, appointmentDate, appointmentHour, formatDatabaseDateTime(startAt)]
       );
 
       const appointmentId = Number(inserted.insertId);
@@ -145,38 +165,59 @@ export class AppointmentService {
     return appointment;
   }
 
-  async getDueReminders(limit = 50): Promise<Array<{ reminderId: number; reminderMinutes: number; appointmentId: number; phone: string; fullName: string; businessName: string; startAt: Date }>> {
+  async cancelActiveAppointmentByCustomerId(customerId: number, reason = 'Cancelado por el usuario'): Promise<Appointment | null> {
+    const appointment = await this.getActiveAppointmentByCustomerId(customerId);
+    if (!appointment) {
+      return null;
+    }
+
+    await pool.query(
+      `
+        UPDATE appointments
+        SET status = 'canceled', canceled_at = CURRENT_TIMESTAMP, cancel_reason = ?
+        WHERE id = ?
+      `,
+      [reason, appointment.id]
+    );
+
+    return appointment;
+  }
+
+  async getDueReminders(limit = 50): Promise<Array<{ reminderId: number; reminderMinutes: number; appointmentId: number; phone: string; whatsappJid: string | null; fullName: string; businessName: string; startAt: string; scheduledFor: string }>> {
+    const nowIso = new Date().toISOString();
     const rows = await pool.query(
       `
         SELECT r.id AS reminderId, r.reminder_minutes AS reminderMinutes, a.id AS appointmentId,
-               c.phone, c.full_name AS fullName, c.business_name AS businessName, a.start_at AS startAt
+               c.phone, c.whatsapp_jid AS whatsappJid, c.full_name AS fullName, c.business_name AS businessName,
+               a.start_at AS startAt,
+               r.scheduled_for AS scheduledFor
         FROM appointment_reminders r
         INNER JOIN appointments a ON a.id = r.appointment_id
         INNER JOIN customers c ON c.id = a.customer_id
         WHERE r.sent_at IS NULL
-          AND r.scheduled_for <= CURRENT_TIMESTAMP
+          AND r.scheduled_for <= ?
           AND a.status = 'booked'
         ORDER BY r.scheduled_for ASC
         LIMIT ?
       `,
-      [limit]
+      [nowIso, limit]
     );
 
-    return rows as Array<{ reminderId: number; reminderMinutes: number; appointmentId: number; phone: string; fullName: string; businessName: string; startAt: Date }>;
+    return rows as Array<{ reminderId: number; reminderMinutes: number; appointmentId: number; phone: string; whatsappJid: string | null; fullName: string; businessName: string; startAt: string; scheduledFor: string }>;
   }
 
   async markReminderAsSent(reminderId: number): Promise<void> {
     await pool.query('UPDATE appointment_reminders SET sent_at = CURRENT_TIMESTAMP WHERE id = ?', [reminderId]);
   }
 
-  private async createReminders(connection: PoolConnection, appointmentId: number, startAt: Date): Promise<void> {
+  private async createReminders(connection: SqliteConnection, appointmentId: number, startAt: Date): Promise<void> {
     for (const minutesBefore of reminderMinutes) {
       await connection.query(
         `
           INSERT INTO appointment_reminders (appointment_id, reminder_minutes, scheduled_for)
           VALUES (?, ?, ?)
         `,
-        [appointmentId, minutesBefore, buildReminderTimestamp(startAt, minutesBefore)]
+        [appointmentId, minutesBefore, formatDatabaseDateTime(buildReminderTimestamp(startAt, minutesBefore))]
       );
     }
   }

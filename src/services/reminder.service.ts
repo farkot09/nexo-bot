@@ -26,7 +26,13 @@ export class ReminderService {
     const reminders = await this.appointments.getDueReminders();
 
     for (const reminder of reminders) {
-      const target = `${reminder.phone}@c.us`;
+      const target = this.resolveTarget(reminder.whatsappJid ?? reminder.phone);
+
+      if (!target) {
+        console.error(`No se pudo resolver el contacto de WhatsApp para el recordatorio ${reminder.reminderId} (${reminder.phone}).`);
+        continue;
+      }
+
       const message = [
         `Recordatorio de tu turno en Nexo Bot.`,
         `Tu turno es el ${formatBusinessDateTime(reminder.startAt)}.`,
@@ -41,5 +47,17 @@ export class ReminderService {
         console.error(`No se pudo enviar el recordatorio ${reminder.reminderId}:`, error);
       }
     }
+  }
+
+  private resolveTarget(contact: string): string | null {
+    if (/^\d+@(?:c\.us|s\.whatsapp\.net|lid)$/u.test(contact)) {
+      return contact;
+    }
+
+    if (!/^\d+$/u.test(contact)) {
+      return null;
+    }
+
+    return `${contact}@c.us`;
   }
 }

@@ -27,6 +27,10 @@ export function formatHourLabel(hour: number): string {
   return `${hour.toString().padStart(2, '0')}:00`;
 }
 
+export function formatDatabaseDateTime(value: Date): string {
+  return DateTime.fromJSDate(value, { zone: appConfig.timezone }).toUTC().toISO({ suppressMilliseconds: false }) ?? value.toISOString();
+}
+
 export function parseAppointmentInput(input: string): { appointmentDate: string; appointmentHour: number; startAt: Date } | null {
   const trimmed = input.trim();
   const match = /^([0-9]{4}-[0-9]{2}-[0-9]{2})\s+([0-9]{1,2})(?::([0-9]{2}))?$/.exec(trimmed);
@@ -58,8 +62,12 @@ export function parseAppointmentInput(input: string): { appointmentDate: string;
   };
 }
 
-export function formatBusinessDateTime(value: Date): string {
-  return DateTime.fromJSDate(value, { zone: appConfig.timezone }).toFormat('yyyy-LL-dd HH:mm');
+export function formatBusinessDateTime(value: Date | string): string {
+  const dateTime = typeof value === 'string'
+    ? DateTime.fromISO(value, { zone: 'utc' }).setZone(appConfig.timezone)
+    : DateTime.fromJSDate(value, { zone: appConfig.timezone });
+
+  return dateTime.toFormat('yyyy-LL-dd HH:mm');
 }
 
 export function buildReminderTimestamp(startAt: Date, minutesBefore: number): Date {

@@ -5,7 +5,7 @@ import { AppointmentService } from '../services/appointment.service';
 import { ConversationService } from '../services/conversation.service';
 import { CustomerService } from '../services/customer.service';
 import { ReminderService } from '../services/reminder.service';
-import { ConversationPayload } from '../models/conversation';
+import { ConversationPayload, ConversationStep } from '../models/conversation';
 import { formatHourLabel, getUpcomingAppointmentDates, normalizePhone, parseAppointmentInput } from '../utils/datetime';
 
 function normalizeText(value: string): string {
@@ -78,11 +78,23 @@ export function registerBotHandlers(client: Client): void {
       return;
     }
 
-    const phone = normalizePhone(message.from);
+    const contact = await message.getContact();
+    const contactJid = contact.id._serialized;
+    let phoneSource = contact.number;
+
+    if (!phoneSource) {
+      try {
+        phoneSource = await contact.getFormattedNumber();
+      } catch {
+        phoneSource = contact.id.user || contactJid;
+      }
+    }
+
+    const phone = normalizePhone(phoneSource || contactJid);
     const text = normalizeText(message.body);
 
     try {
-      await handleMessage({ client, message, phone, text, conversations, customers, appointments });
+      await handleMessage({ client, message, phone, contactJid, text, conversations, customers, appointments });
     } catch (error) {
       console.error('Error procesando mensaje:', error);
       await message.reply('No pude procesar tu mensaje en este momento. Intenta nuevamente.');
@@ -94,6 +106,7 @@ type MessageContext = {
   client: Client;
   message: Message;
   phone: string;
+  contactJid: string;
   text: string;
   conversations: ConversationService;
   customers: CustomerService;
@@ -101,11 +114,25 @@ type MessageContext = {
 };
 
 async function handleMessage(context: MessageContext): Promise<void> {
-  const { message, phone, text, conversations, customers, appointments } = context;
+  const { message, phone, contactJid, text, conversations, customers, appointments } = context;
   const session = await conversations.getSession(phone);
+  const step = normalizeConversationStep(session.step);
+
+  if (text === 'salir') {
+    await conversations.clearSession(phone);
+    await message.reply('Flujo reiniciado. Escribe "turno" para comenzar de nuevo.');
+    return;
+  }
 
   if (text === 'cancelar') {
-    const canceled = await appointments.cancelActiveAppointment(phone);
+    const customer = await customers.findByContact(phone, contactJid);
+
+    if (!customer) {
+      await message.reply('No encontré tu ficha para cancelar la cita. Escribe "turno" para registrarte de nuevo.');
+      return;
+    }
+
+    const canceled = await appointments.cancelActiveAppointmentByCustomerId(customer.id);
     if (!canceled) {
       await message.reply('No encontré un turno activo para cancelar.');
       return;
@@ -116,18 +143,18 @@ async function handleMessage(context: MessageContext): Promise<void> {
     return;
   }
 
-  if (isHelpCommand(text) && session.step === 'idle') {
+  if (isHelpCommand(text) && step === 'idle') {
     await message.reply(buildHelpMessage());
     return;
   }
 
-  if (session.step !== 'idle') {
-    await continueConversation(context, session.step, session.payload);
+  if (step !== 'idle') {
+    await continueConversation(context, step, session.payload);
     return;
   }
 
   if (isStartBookingCommand(text)) {
-    const customer = await customers.findByPhone(phone);
+    const customer = await customers.findByContact(phone, contactJid);
 
     if (!customer) {
       await conversations.saveSession(phone, 'awaiting_full_name', {});
@@ -147,8 +174,8 @@ async function handleMessage(context: MessageContext): Promise<void> {
   await message.reply('Escribe "turno" para agendar o "cancelar" para anular un turno.');
 }
 
-async function continueConversation(context: MessageContext, step: string, payload: ConversationPayload): Promise<void> {
-  const { message, phone, text, conversations, customers, appointments } = context;
+async function continueConversation(context: MessageContext, step: ConversationStep, payload: ConversationPayload): Promise<void> {
+  const { message, phone, contactJid, text, conversations, customers, appointments } = context;
 
   if (step === 'awaiting_full_name') {
     await conversations.saveSession(phone, 'awaiting_nit', { ...payload, fullName: message.body.trim() });
@@ -173,7 +200,7 @@ async function continueConversation(context: MessageContext, step: string, paylo
       return;
     }
 
-    await customers.upsertCustomer(phone, fullName, nit, businessName);
+    await customers.upsertCustomer(phone, contactJid, fullName, nit, businessName);
     await conversations.saveSession(phone, 'awaiting_date_selection', {
       fullName,
       nit,
@@ -183,7 +210,7 @@ async function continueConversation(context: MessageContext, step: string, paylo
     return;
   }
 
-  if (step === 'awaiting_date_selection') {
+  if (step === 'awaiting_date_selection' || step === 'awaiting_appointment') {
     const dates = getUpcomingAppointmentDates();
     const selectedDate = resolveDateSelection(text, dates);
 
@@ -209,7 +236,7 @@ async function continueConversation(context: MessageContext, step: string, paylo
   }
 
   if (step === 'awaiting_time_selection') {
-    const customer = await customers.findByPhone(phone);
+    const customer = await customers.findByContact(phone, contactJid);
     if (!customer) {
       await conversations.clearSession(phone);
       await message.reply('No encontré tu ficha. Escribe "turno" para registrarte de nuevo.');
@@ -247,18 +274,32 @@ async function continueConversation(context: MessageContext, step: string, paylo
       return;
     }
 
-    const booked = await appointments.createAppointment(customer.id, parsed.appointmentDate, parsed.appointmentHour, parsed.startAt);
-    await conversations.clearSession(phone);
-    await message.reply([
-      'Tu turno quedó agendado correctamente.',
-      `Fecha y hora: ${parsed.appointmentDate} ${parsed.appointmentHour.toString().padStart(2, '0')}:00`,
-      `Número de turno: ${booked.id}`
-    ].join('\n'));
-    return;
+    try {
+      const booked = await appointments.createAppointment(customer.id, parsed.appointmentDate, parsed.appointmentHour, parsed.startAt);
+      await conversations.clearSession(phone);
+      await message.reply([
+        'Tu turno quedó agendado correctamente.',
+        `Fecha y hora: ${parsed.appointmentDate} ${parsed.appointmentHour.toString().padStart(2, '0')}:00`,
+        `Número de turno: ${booked.id}`
+      ].join('\n'));
+      return;
+    } catch (error) {
+      const messageText = error instanceof Error ? error.message : 'No pude agendar tu turno.';
+      await message.reply(messageText);
+      return;
+    }
   }
 
   await conversations.clearSession(phone);
   await message.reply('Volvamos a empezar. Escribe "turno" para agendar.');
+}
+
+function normalizeConversationStep(step: ConversationStep): ConversationStep {
+  if (step === 'awaiting_appointment') {
+    return 'awaiting_date_selection';
+  }
+
+  return step;
 }
 
 function resolveDateSelection(text: string, dates: Array<{ value: string; label: string }>): string | null {

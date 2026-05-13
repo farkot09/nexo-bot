@@ -8,11 +8,7 @@ const envSchema = z.object({
   APP_TIMEZONE: z.string().default('America/Bogota'),
   TURN_CAPACITY_PER_HOUR: z.string().default('5'),
   MAX_TURNS_PER_USER_PER_DAY: z.string().default('1'),
-  DB_HOST: z.string().min(1),
-  DB_PORT: z.string().default('3306'),
-  DB_USER: z.string().min(1),
-  DB_PASSWORD: z.string().default(''),
-  DB_NAME: z.string().min(1),
+  SQLITE_PATH: z.string().default('data/nexo-bot.sqlite'),
   WHATSAPP_CLIENT_ID: z.string().default('nexo-bot')
 });
 
@@ -34,10 +30,6 @@ export const appConfig = {
   whatsappClientId: env.WHATSAPP_CLIENT_ID
 };
 
-export const dbConfig = {
-  host: env.DB_HOST,
-  port: Number(env.DB_PORT),
-  user: env.DB_USER,
-  password: env.DB_PASSWORD,
-  database: env.DB_NAME
+export const sqliteConfig = {
+  filePath: env.SQLITE_PATH
 };

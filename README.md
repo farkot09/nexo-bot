@@ -1,6 +1,6 @@
 # nexo-bot
 
-Bot de turnos por WhatsApp construido con Node.js, TypeScript, whatsapp-web.js y MariaDB.
+Bot de turnos por WhatsApp construido con Node.js, TypeScript, whatsapp-web.js y SQLite local.
 
 ## Qué resuelve
 
@@ -18,6 +18,7 @@ Copia `.env.example` a `.env` y ajusta estos valores:
 - `TURN_CAPACITY_PER_HOUR`: capacidad por hora. Valor sugerido: `5`.
 - `MAX_TURNS_PER_USER_PER_DAY`: máximo de turnos por usuario y día. Valor sugerido: `1`.
 - `APP_TIMEZONE`: zona horaria usada para agendar y mostrar turnos.
+- `SQLITE_PATH`: ruta del archivo local de la base de datos.
 
 ## Cómo ejecutar
 
@@ -47,7 +48,7 @@ Copia `.env.example` a `.env` y ajusta estos valores:
 
 ## Tablas propuestas
 
-La aplicación crea estas tablas al iniciar:
+La aplicación crea estas tablas al iniciar dentro del archivo SQLite local:
 
 - `customers`: datos del usuario/empresa.
 - `appointments`: turnos reservados.

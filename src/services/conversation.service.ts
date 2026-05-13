@@ -32,7 +32,7 @@ export class ConversationService {
       `
         INSERT INTO conversation_sessions (phone, step, payload)
         VALUES (?, ?, ?)
-        ON DUPLICATE KEY UPDATE step = VALUES(step), payload = VALUES(payload), updated_at = CURRENT_TIMESTAMP
+        ON CONFLICT(phone) DO UPDATE SET step = excluded.step, payload = excluded.payload, updated_at = CURRENT_TIMESTAMP
       `,
       [phone, step, JSON.stringify(payload)]
     );
