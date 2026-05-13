@@ -1,0 +1,183 @@
+import { PoolConnection } from 'mariadb';
+import { appConfig } from '../config/env';
+import { pool } from '../db/pool';
+import { Appointment } from '../models/conversation';
+import { buildReminderTimestamp, nowInBusinessZone } from '../utils/datetime';
+
+const reminderMinutes = [30, 20, 5];
+
+export class AppointmentService {
+  async countForCustomerOnDate(customerId: number, appointmentDate: string, connection?: PoolConnection): Promise<number> {
+    const executor = connection ?? pool;
+    const rows = await executor.query(
+      `
+        SELECT COUNT(*) AS total
+        FROM appointments
+        WHERE customer_id = ?
+          AND appointment_date = ?
+          AND status = 'booked'
+      `,
+      [customerId, appointmentDate]
+    );
+
+    return Number(rows[0]?.total ?? 0);
+  }
+
+  async countForSlot(appointmentDate: string, appointmentHour: number, connection?: PoolConnection): Promise<number> {
+    const executor = connection ?? pool;
+    const rows = await executor.query(
+      `
+        SELECT COUNT(*) AS total
+        FROM appointments
+        WHERE appointment_date = ?
+          AND appointment_hour = ?
+          AND status = 'booked'
+      `,
+      [appointmentDate, appointmentHour]
+    );
+
+    return Number(rows[0]?.total ?? 0);
+  }
+
+  async getAvailableHoursForDate(appointmentDate: string): Promise<Array<{ hour: number; remaining: number }>> {
+    const availableHours: Array<{ hour: number; remaining: number }> = [];
+
+    for (let hour = 8; hour <= 17; hour += 1) {
+      const booked = await this.countForSlot(appointmentDate, hour);
+      const remaining = appConfig.turnCapacityPerHour - booked;
+
+      const slotDateTime = new Date(`${appointmentDate}T${hour.toString().padStart(2, '0')}:00:00`);
+      if (remaining > 0 && slotDateTime.getTime() > nowInBusinessZone().toJSDate().getTime()) {
+        availableHours.push({ hour, remaining });
+      }
+    }
+
+    return availableHours;
+  }
+
+  async getActiveAppointmentByPhone(phone: string): Promise<Appointment | null> {
+    const rows = await pool.query(
+      `
+        SELECT a.id, a.customer_id AS customerId, a.appointment_date AS appointmentDate, a.appointment_hour AS appointmentHour,
+               a.start_at AS startAt, a.status
+        FROM appointments a
+        INNER JOIN customers c ON c.id = a.customer_id
+        WHERE c.phone = ?
+          AND a.status = 'booked'
+        ORDER BY a.start_at ASC
+        LIMIT 1
+      `,
+      [phone]
+    );
+
+    if (rows.length === 0) {
+      return null;
+    }
+
+    return rows[0] as Appointment;
+  }
+
+  async createAppointment(customerId: number, appointmentDate: string, appointmentHour: number, startAt: Date): Promise<Appointment> {
+    const connection = await pool.getConnection();
+
+    try {
+      await connection.beginTransaction();
+
+      if (startAt.getTime() <= nowInBusinessZone().toJSDate().getTime()) {
+        throw new Error('No puedes agendar un turno en el pasado.');
+      }
+
+      const dailyCount = await this.countForCustomerOnDate(customerId, appointmentDate, connection);
+      if (dailyCount >= appConfig.maxTurnsPerUserPerDay) {
+        throw new Error(`Solo puedes tomar ${appConfig.maxTurnsPerUserPerDay} turno(s) por día.`);
+      }
+
+      const slotCount = await this.countForSlot(appointmentDate, appointmentHour, connection);
+      if (slotCount >= appConfig.turnCapacityPerHour) {
+        throw new Error('No hay cupos disponibles para esa hora.');
+      }
+
+      const inserted = await connection.query(
+        `
+          INSERT INTO appointments (customer_id, appointment_date, appointment_hour, start_at, status)
+          VALUES (?, ?, ?, ?, 'booked')
+        `,
+        [customerId, appointmentDate, appointmentHour, startAt]
+      );
+
+      const appointmentId = Number(inserted.insertId);
+
+      await this.createReminders(connection, appointmentId, startAt);
+
+      await connection.commit();
+
+      return {
+        id: appointmentId,
+        customerId,
+        appointmentDate,
+        appointmentHour,
+        startAt,
+        status: 'booked'
+      };
+    } catch (error) {
+      await connection.rollback();
+      throw error;
+    } finally {
+      connection.release();
+    }
+  }
+
+  async cancelActiveAppointment(phone: string, reason = 'Cancelado por el usuario'): Promise<Appointment | null> {
+    const appointment = await this.getActiveAppointmentByPhone(phone);
+    if (!appointment) {
+      return null;
+    }
+
+    await pool.query(
+      `
+        UPDATE appointments
+        SET status = 'canceled', canceled_at = CURRENT_TIMESTAMP, cancel_reason = ?
+        WHERE id = ?
+      `,
+      [reason, appointment.id]
+    );
+
+    return appointment;
+  }
+
+  async getDueReminders(limit = 50): Promise<Array<{ reminderId: number; reminderMinutes: number; appointmentId: number; phone: string; fullName: string; businessName: string; startAt: Date }>> {
+    const rows = await pool.query(
+      `
+        SELECT r.id AS reminderId, r.reminder_minutes AS reminderMinutes, a.id AS appointmentId,
+               c.phone, c.full_name AS fullName, c.business_name AS businessName, a.start_at AS startAt
+        FROM appointment_reminders r
+        INNER JOIN appointments a ON a.id = r.appointment_id
+        INNER JOIN customers c ON c.id = a.customer_id
+        WHERE r.sent_at IS NULL
+          AND r.scheduled_for <= CURRENT_TIMESTAMP
+          AND a.status = 'booked'
+        ORDER BY r.scheduled_for ASC
+        LIMIT ?
+      `,
+      [limit]
+    );
+
+    return rows as Array<{ reminderId: number; reminderMinutes: number; appointmentId: number; phone: string; fullName: string; businessName: string; startAt: Date }>;
+  }
+
+  async markReminderAsSent(reminderId: number): Promise<void> {
+    await pool.query('UPDATE appointment_reminders SET sent_at = CURRENT_TIMESTAMP WHERE id = ?', [reminderId]);
+  }
+
+  private async createReminders(connection: PoolConnection, appointmentId: number, startAt: Date): Promise<void> {
+    for (const minutesBefore of reminderMinutes) {
+      await connection.query(
+        `
+          INSERT INTO appointment_reminders (appointment_id, reminder_minutes, scheduled_for)
+          VALUES (?, ?, ?)
+        `,
+        [appointmentId, minutesBefore, buildReminderTimestamp(startAt, minutesBefore)]
+      );
+    }
+  }
+}

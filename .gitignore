@@ -1,0 +1,10 @@
+node_modules
+
+dist
+.env
+.wwebjs_auth
+.wwebjs_cache
+npm-debug.log*
+pnpm-debug.log*
+yarn-debug.log*
+yarn-error.log*

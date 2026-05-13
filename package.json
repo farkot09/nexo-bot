@@ -1,0 +1,29 @@
+{
+  "name": "nexo-bot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "main": "dist/index.js",
+  "scripts": {
+    "dev": "tsx watch src/index.ts",
+    "build": "tsc -p tsconfig.json",
+    "start": "node dist/index.js",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "dependencies": {
+    "dotenv": "^16.4.5",
+    "luxon": "^3.5.0",
+    "mariadb": "^3.4.3",
+    "qrcode-terminal": "^0.12.0",
+    "whatsapp-web.js": "^1.27.0",
+    "zod": "^3.23.8"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.7",
+    "@types/luxon": "^3.4.2",
+    "@types/qrcode-terminal": "^0.12.2",
+    "puppeteer": "^23.11.1",
+    "tsx": "^4.19.2",
+    "typescript": "^5.7.3"
+  }
+}

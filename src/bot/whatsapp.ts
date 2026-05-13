@@ -1,0 +1,285 @@
+import qrcode from 'qrcode-terminal';
+import { Client, LocalAuth, Message } from 'whatsapp-web.js';
+import { appConfig } from '../config/env';
+import { AppointmentService } from '../services/appointment.service';
+import { ConversationService } from '../services/conversation.service';
+import { CustomerService } from '../services/customer.service';
+import { ReminderService } from '../services/reminder.service';
+import { ConversationPayload } from '../models/conversation';
+import { formatHourLabel, getUpcomingAppointmentDates, normalizePhone, parseAppointmentInput } from '../utils/datetime';
+
+function normalizeText(value: string): string {
+  return value.trim().toLowerCase();
+}
+
+function isStartBookingCommand(value: string): boolean {
+  return ['turno', 'agendar', 'reservar', 'nuevo turno', 'quiero un turno'].some((keyword) => value.includes(keyword));
+}
+
+function isHelpCommand(value: string): boolean {
+  return ['ayuda', 'menu', 'inicio', 'hola'].includes(value);
+}
+
+function buildHelpMessage(): string {
+  return [
+    'Hola. Soy Nexo Bot.',
+    'Escribe "turno" para agendar un turno.',
+    'Escribe "cancelar" para cancelar tu turno activo.',
+    'Te voy a mostrar fechas y horas para elegir por número.'
+  ].join('\n');
+}
+
+function buildDateSelectionMessage(): string {
+  const dates = getUpcomingAppointmentDates();
+  return [
+    'Elige una fecha para tu turno respondiendo con el número:',
+    ...dates.map((date, index) => `${index + 1}. ${date.label} (${date.value})`),
+    'Si prefieres, también puedes escribir la fecha exacta en formato AAAA-MM-DD.'
+  ].join('\n');
+}
+
+function buildTimeSelectionMessage(dateValue: string, availableHours: Array<{ hour: number; remaining: number }>): string {
+  return [
+    `Fecha seleccionada: ${dateValue}.`,
+    'Elige una hora respondiendo con el número:',
+    ...availableHours.map((slot, index) => `${index + 1}. ${formatHourLabel(slot.hour)} (${slot.remaining} cupos)`),
+    'Si quieres cambiar la fecha, escribe "fecha".'
+  ].join('\n');
+}
+
+export function createWhatsAppClient(): Client {
+  return new Client({
+    authStrategy: new LocalAuth({ clientId: appConfig.whatsappClientId }),
+    puppeteer: {
+      headless: true,
+      args: ['--no-sandbox', '--disable-setuid-sandbox']
+    }
+  });
+}
+
+export function registerBotHandlers(client: Client): void {
+  const conversations = new ConversationService();
+  const customers = new CustomerService();
+  const appointments = new AppointmentService();
+  const reminders = new ReminderService(client, appointments);
+
+  client.on('qr', (qr) => {
+    qrcode.generate(qr, { small: true });
+    console.log('Escanea el QR para vincular WhatsApp.');
+  });
+
+  client.on('ready', () => {
+    console.log('WhatsApp listo.');
+    reminders.start();
+  });
+
+  client.on('message', async (message: Message) => {
+    if (message.from.endsWith('@g.us') || message.fromMe) {
+      return;
+    }
+
+    const phone = normalizePhone(message.from);
+    const text = normalizeText(message.body);
+
+    try {
+      await handleMessage({ client, message, phone, text, conversations, customers, appointments });
+    } catch (error) {
+      console.error('Error procesando mensaje:', error);
+      await message.reply('No pude procesar tu mensaje en este momento. Intenta nuevamente.');
+    }
+  });
+}
+
+type MessageContext = {
+  client: Client;
+  message: Message;
+  phone: string;
+  text: string;
+  conversations: ConversationService;
+  customers: CustomerService;
+  appointments: AppointmentService;
+};
+
+async function handleMessage(context: MessageContext): Promise<void> {
+  const { message, phone, text, conversations, customers, appointments } = context;
+  const session = await conversations.getSession(phone);
+
+  if (text === 'cancelar') {
+    const canceled = await appointments.cancelActiveAppointment(phone);
+    if (!canceled) {
+      await message.reply('No encontré un turno activo para cancelar.');
+      return;
+    }
+
+    await conversations.clearSession(phone);
+    await message.reply('Tu turno fue cancelado correctamente.');
+    return;
+  }
+
+  if (isHelpCommand(text) && session.step === 'idle') {
+    await message.reply(buildHelpMessage());
+    return;
+  }
+
+  if (session.step !== 'idle') {
+    await continueConversation(context, session.step, session.payload);
+    return;
+  }
+
+  if (isStartBookingCommand(text)) {
+    const customer = await customers.findByPhone(phone);
+
+    if (!customer) {
+      await conversations.saveSession(phone, 'awaiting_full_name', {});
+      await message.reply('Perfecto. Envíame tu nombre completo.');
+      return;
+    }
+
+    await conversations.saveSession(phone, 'awaiting_date_selection', {
+      fullName: customer.fullName,
+      nit: customer.nit,
+      businessName: customer.businessName
+    });
+    await message.reply(buildDateSelectionMessage());
+    return;
+  }
+
+  await message.reply('Escribe "turno" para agendar o "cancelar" para anular un turno.');
+}
+
+async function continueConversation(context: MessageContext, step: string, payload: ConversationPayload): Promise<void> {
+  const { message, phone, text, conversations, customers, appointments } = context;
+
+  if (step === 'awaiting_full_name') {
+    await conversations.saveSession(phone, 'awaiting_nit', { ...payload, fullName: message.body.trim() });
+    await message.reply('Gracias. Ahora envíame el NIT de la empresa.');
+    return;
+  }
+
+  if (step === 'awaiting_nit') {
+    await conversations.saveSession(phone, 'awaiting_business_name', { ...payload, nit: message.body.trim() });
+    await message.reply('Perfecto. Ahora envíame la razón social de la empresa.');
+    return;
+  }
+
+  if (step === 'awaiting_business_name') {
+    const fullName = payload.fullName?.trim();
+    const nit = payload.nit?.trim();
+    const businessName = message.body.trim();
+
+    if (!fullName || !nit) {
+      await conversations.clearSession(phone);
+      await message.reply('No pude completar el registro. Escribe "turno" para empezar de nuevo.');
+      return;
+    }
+
+    await customers.upsertCustomer(phone, fullName, nit, businessName);
+    await conversations.saveSession(phone, 'awaiting_date_selection', {
+      fullName,
+      nit,
+      businessName
+    });
+    await message.reply(buildDateSelectionMessage());
+    return;
+  }
+
+  if (step === 'awaiting_date_selection') {
+    const dates = getUpcomingAppointmentDates();
+    const selectedDate = resolveDateSelection(text, dates);
+
+    if (!selectedDate) {
+      await message.reply('Elige una opción válida o escribe una fecha AAAA-MM-DD que esté dentro de los próximos 7 días.');
+      return;
+    }
+
+    const availableHours = await appointments.getAvailableHoursForDate(selectedDate);
+    if (availableHours.length === 0) {
+      await message.reply('No hay horas disponibles para esa fecha. Escribe "turno" para elegir otro día.');
+      await conversations.clearSession(phone);
+      return;
+    }
+
+    await conversations.saveSession(phone, 'awaiting_time_selection', {
+      ...payload,
+      selectedDate
+    });
+
+    await message.reply(buildTimeSelectionMessage(selectedDate, availableHours));
+    return;
+  }
+
+  if (step === 'awaiting_time_selection') {
+    const customer = await customers.findByPhone(phone);
+    if (!customer) {
+      await conversations.clearSession(phone);
+      await message.reply('No encontré tu ficha. Escribe "turno" para registrarte de nuevo.');
+      return;
+    }
+
+    const selectedDate = payload.selectedDate;
+    if (!selectedDate) {
+      await conversations.clearSession(phone);
+      await message.reply('Perdí la fecha seleccionada. Escribe "turno" para empezar de nuevo.');
+      return;
+    }
+
+    if (text === 'fecha') {
+      await conversations.saveSession(phone, 'awaiting_date_selection', {
+        fullName: payload.fullName,
+        nit: payload.nit,
+        businessName: payload.businessName
+      });
+      await message.reply(buildDateSelectionMessage());
+      return;
+    }
+
+    const availableHours = await appointments.getAvailableHoursForDate(selectedDate);
+    const selectedHour = resolveHourSelection(text, availableHours);
+
+    if (selectedHour === null) {
+      await message.reply('Elige una hora válida o escribe "fecha" para cambiar el día.');
+      return;
+    }
+
+    const parsed = parseAppointmentInput(`${selectedDate} ${selectedHour.toString().padStart(2, '0')}:00`);
+    if (!parsed) {
+      await message.reply('No pude construir la fecha del turno. Intenta de nuevo.');
+      return;
+    }
+
+    const booked = await appointments.createAppointment(customer.id, parsed.appointmentDate, parsed.appointmentHour, parsed.startAt);
+    await conversations.clearSession(phone);
+    await message.reply([
+      'Tu turno quedó agendado correctamente.',
+      `Fecha y hora: ${parsed.appointmentDate} ${parsed.appointmentHour.toString().padStart(2, '0')}:00`,
+      `Número de turno: ${booked.id}`
+    ].join('\n'));
+    return;
+  }
+
+  await conversations.clearSession(phone);
+  await message.reply('Volvamos a empezar. Escribe "turno" para agendar.');
+}
+
+function resolveDateSelection(text: string, dates: Array<{ value: string; label: string }>): string | null {
+  if (/^[1-9][0-9]?$/.test(text)) {
+    const index = Number(text) - 1;
+    return dates[index]?.value ?? null;
+  }
+
+  return dates.some((date) => date.value === text) ? text : null;
+}
+
+function resolveHourSelection(text: string, availableHours: Array<{ hour: number; remaining: number }>): number | null {
+  if (/^[1-9][0-9]?$/.test(text)) {
+    const index = Number(text) - 1;
+    return availableHours[index]?.hour ?? null;
+  }
+
+  const parsedHour = Number(text);
+  if (!Number.isNaN(parsedHour)) {
+    return availableHours.some((slot) => slot.hour === parsedHour) ? parsedHour : null;
+  }
+
+  return null;
+}
