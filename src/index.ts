@@ -5,9 +5,11 @@ import { appConfig } from './config/env';
 import { ensureSchema } from './db/schema';
 import { pool } from './db/pool';
 import { createWhatsAppClient, registerBotHandlers } from './bot/whatsapp';
+import { startApiServer } from './api/server';
 
 async function main(): Promise<void> {
   let client: ReturnType<typeof createWhatsAppClient> | null = null;
+  let apiServer: import('http').Server | null = null;
   let shuttingDown = false;
 
   const shutdown = async (exitCode = 0): Promise<void> => {
@@ -29,6 +31,26 @@ async function main(): Promise<void> {
       console.error('Error al cerrar la conexión a la base de datos:', error);
     }
 
+    try {
+      await new Promise<void>((resolve, reject) => {
+        if (!apiServer) {
+          resolve();
+          return;
+        }
+
+        apiServer.close((error) => {
+          if (error) {
+            reject(error);
+            return;
+          }
+
+          resolve();
+        });
+      });
+    } catch (error) {
+      console.error('Error al cerrar la API HTTP:', error);
+    }
+
     if (exitCode !== 0) {
       process.exit(exitCode);
     }
@@ -45,6 +67,8 @@ async function main(): Promise<void> {
   await cleanupWhatsAppSession();
 
   await ensureSchema();
+
+  apiServer = await startApiServer();
 
   client = createWhatsAppClient();
   registerBotHandlers(client);

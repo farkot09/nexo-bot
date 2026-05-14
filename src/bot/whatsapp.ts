@@ -7,6 +7,7 @@ import { CustomerService } from '../services/customer.service';
 import { ReminderService } from '../services/reminder.service';
 import { ConversationPayload, ConversationStep } from '../models/conversation';
 import { formatHourLabel, getUpcomingAppointmentDates, normalizePhone, parseAppointmentInput } from '../utils/datetime';
+import { setLatestWhatsAppQr, setWhatsAppConnected } from '../state/whatsapp-qr';
 
 function normalizeText(value: string): string {
   return value.trim().toLowerCase();
@@ -64,13 +65,21 @@ export function registerBotHandlers(client: Client): void {
   const reminders = new ReminderService(client, appointments);
 
   client.on('qr', (qr) => {
+    setWhatsAppConnected(false);
+    setLatestWhatsAppQr(qr);
     qrcode.generate(qr, { small: true });
     console.log('Escanea el QR para vincular WhatsApp.');
   });
 
   client.on('ready', () => {
+    setLatestWhatsAppQr(null);
+    setWhatsAppConnected(true);
     console.log('WhatsApp listo.');
     reminders.start();
+  });
+
+  client.on('disconnected', () => {
+    setWhatsAppConnected(false);
   });
 
   client.on('message', async (message: Message) => {

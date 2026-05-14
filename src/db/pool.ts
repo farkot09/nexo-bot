@@ -4,7 +4,7 @@ import Database from 'better-sqlite3';
 import { sqliteConfig } from '../config/env';
 
 function isSelectQuery(sql: string): boolean {
-  return /^\s*(select|with|pragma|explain)/i.test(sql);
+  return /^\s*(select|with|explain)/i.test(sql) || /^\s*pragma\b/i.test(sql) && !/=/u.test(sql);
 }
 
 function openDatabase(): Database.Database {

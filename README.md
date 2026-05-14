@@ -18,6 +18,7 @@ Copia `.env.example` a `.env` y ajusta estos valores:
 - `TURN_CAPACITY_PER_HOUR`: capacidad por hora. Valor sugerido: `5`.
 - `MAX_TURNS_PER_USER_PER_DAY`: máximo de turnos por usuario y día. Valor sugerido: `1`.
 - `APP_TIMEZONE`: zona horaria usada para agendar y mostrar turnos.
+- `APP_PORT`: puerto HTTP donde expone la API JSON básica.
 - `SQLITE_PATH`: ruta del archivo local de la base de datos.
 
 ## Cómo ejecutar
@@ -37,6 +38,28 @@ Copia `.env.example` a `.env` y ajusta estos valores:
    ```
 
 4. Escanea el QR que aparecerá en la terminal.
+
+5. La API HTTP quedará disponible en `http://localhost:3000` por defecto.
+
+## API básica
+
+La app expone endpoints JSON sencillos para consultar y administrar los datos locales:
+
+- `GET /health`
+- `GET /api/whatsapp/qr`
+- `GET /api/customers`
+- `POST /api/customers`
+- `GET /api/customers/:id`
+- `PUT /api/customers/:id`
+- `DELETE /api/customers/:id`
+- `GET /api/appointments`
+- `POST /api/appointments`
+- `GET /api/appointments/:id`
+- `PUT /api/appointments/:id`
+- `DELETE /api/appointments/:id`
+
+Todas las respuestas van en JSON y aceptan CORS para consumo desde frontend.
+`GET /api/whatsapp/qr` devuelve una página HTML con el QR actual listo para escanear.
 
 ## Flujo del bot
 

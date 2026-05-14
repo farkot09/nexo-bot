@@ -23,6 +23,8 @@ export class ReminderService {
   }
 
   private async processDueReminders(): Promise<void> {
+    await this.appointments.expireOverdueAppointments();
+
     const reminders = await this.appointments.getDueReminders();
 
     for (const reminder of reminders) {

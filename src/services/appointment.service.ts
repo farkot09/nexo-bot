@@ -14,7 +14,7 @@ export class AppointmentService {
         FROM appointments
         WHERE customer_id = ?
           AND appointment_date = ?
-          AND status = 'booked'
+          AND status = 'pending'
       `,
       [customerId, appointmentDate]
     );
@@ -30,7 +30,7 @@ export class AppointmentService {
         FROM appointments
         WHERE appointment_date = ?
           AND appointment_hour = ?
-          AND status = 'booked'
+          AND status = 'pending'
       `,
       [appointmentDate, appointmentHour]
     );
@@ -62,7 +62,7 @@ export class AppointmentService {
         FROM appointments a
         INNER JOIN customers c ON c.id = a.customer_id
         WHERE (c.phone = ? OR c.whatsapp_jid = ?)
-          AND a.status = 'booked'
+          AND a.status = 'pending'
         ORDER BY a.start_at ASC
         LIMIT 1
       `,
@@ -83,7 +83,7 @@ export class AppointmentService {
                start_at AS startAt, status
         FROM appointments
         WHERE customer_id = ?
-          AND status = 'booked'
+          AND status = 'pending'
         ORDER BY start_at ASC
         LIMIT 1
       `,
@@ -120,7 +120,7 @@ export class AppointmentService {
       const inserted = await connection.query(
         `
           INSERT INTO appointments (customer_id, appointment_date, appointment_hour, start_at, status)
-          VALUES (?, ?, ?, ?, 'booked')
+          VALUES (?, ?, ?, ?, 'pending')
         `,
         [customerId, appointmentDate, appointmentHour, formatDatabaseDateTime(startAt)]
       );
@@ -137,7 +137,7 @@ export class AppointmentService {
         appointmentDate,
         appointmentHour,
         startAt,
-        status: 'booked'
+        status: 'pending'
       };
     } catch (error) {
       await connection.rollback();
@@ -196,7 +196,7 @@ export class AppointmentService {
         INNER JOIN customers c ON c.id = a.customer_id
         WHERE r.sent_at IS NULL
           AND r.scheduled_for <= ?
-          AND a.status = 'booked'
+          AND a.status = 'pending'
         ORDER BY r.scheduled_for ASC
         LIMIT ?
       `,
@@ -204,6 +204,21 @@ export class AppointmentService {
     );
 
     return rows as Array<{ reminderId: number; reminderMinutes: number; appointmentId: number; phone: string; whatsappJid: string | null; fullName: string; businessName: string; startAt: string; scheduledFor: string }>;
+  }
+
+  async expireOverdueAppointments(): Promise<number> {
+    const cutoff = new Date(Date.now() - 60 * 60 * 1000).toISOString();
+    const result = await pool.query(
+      `
+        UPDATE appointments
+        SET status = 'expired', updated_at = CURRENT_TIMESTAMP
+        WHERE status = 'pending'
+          AND start_at <= ?
+      `,
+      [cutoff]
+    );
+
+    return Number(result.affectedRows ?? 0);
   }
 
   async markReminderAsSent(reminderId: number): Promise<void> {

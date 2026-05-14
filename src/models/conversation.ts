@@ -35,5 +35,5 @@ export interface Appointment {
   appointmentDate: string;
   appointmentHour: number;
   startAt: Date;
-  status: 'booked' | 'canceled' | 'completed';
+  status: 'pending' | 'canceled' | 'completed' | 'expired';
 }

@@ -1,9 +1,29 @@
 import { pool } from './pool';
 
+async function createAppointmentsTable(connection: Awaited<ReturnType<typeof pool.getConnection>>): Promise<void> {
+  await connection.query(`
+    CREATE TABLE IF NOT EXISTS appointments (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      customer_id INTEGER NOT NULL,
+      appointment_date TEXT NOT NULL,
+      appointment_hour INTEGER NOT NULL,
+      start_at TEXT NOT NULL,
+      status TEXT NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'canceled', 'completed', 'expired')),
+      canceled_at TEXT NULL,
+      cancel_reason TEXT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE ON UPDATE CASCADE
+    )
+  `);
+}
+
 export async function ensureSchema(): Promise<void> {
   const connection = await pool.getConnection();
 
   try {
+    await connection.query('PRAGMA foreign_keys = ON');
+
     await connection.query(`
       CREATE TABLE IF NOT EXISTS customers (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -17,21 +37,60 @@ export async function ensureSchema(): Promise<void> {
       )
     `);
 
-    await connection.query(`
-      CREATE TABLE IF NOT EXISTS appointments (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        customer_id INTEGER NOT NULL,
-        appointment_date TEXT NOT NULL,
-        appointment_hour INTEGER NOT NULL,
-        start_at TEXT NOT NULL,
-        status TEXT NOT NULL DEFAULT 'booked' CHECK (status IN ('booked', 'canceled', 'completed')),
-        canceled_at TEXT NULL,
-        cancel_reason TEXT NULL,
-        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        updated_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        FOREIGN KEY (customer_id) REFERENCES customers (id) ON DELETE CASCADE ON UPDATE CASCADE
-      )
-    `);
+    const appointmentSchemaRows = await connection.query(
+      `
+        SELECT sql
+        FROM sqlite_master
+        WHERE type = 'table'
+          AND name = 'appointments'
+        LIMIT 1
+      `
+    ) as Array<{ sql: string | null }>;
+
+    const appointmentTableSql = appointmentSchemaRows[0]?.sql ?? null;
+
+    if (!appointmentTableSql) {
+      await createAppointmentsTable(connection);
+    } else if (appointmentTableSql.includes("'booked'")) {
+      await connection.beginTransaction();
+
+      try {
+        await connection.query('PRAGMA foreign_keys = OFF');
+        await connection.query('ALTER TABLE appointments RENAME TO appointments_legacy');
+        await createAppointmentsTable(connection);
+        await connection.query(`
+          INSERT INTO appointments (
+            id, customer_id, appointment_date, appointment_hour, start_at,
+            status, canceled_at, cancel_reason, created_at, updated_at
+          )
+          SELECT
+            id,
+            customer_id,
+            appointment_date,
+            appointment_hour,
+            start_at,
+            CASE
+              WHEN status = 'booked' THEN 'pending'
+              WHEN status IN ('canceled', 'completed', 'expired') THEN status
+              ELSE 'pending'
+            END,
+            canceled_at,
+            cancel_reason,
+            created_at,
+            updated_at
+          FROM appointments_legacy
+        `);
+        await connection.query('DROP TABLE appointments_legacy');
+        await connection.query('PRAGMA foreign_keys = ON');
+        await connection.commit();
+      } catch (error) {
+        await connection.rollback();
+        await connection.query('PRAGMA foreign_keys = ON');
+        throw error;
+      }
+    } else {
+      await createAppointmentsTable(connection);
+    }
 
     await connection.query(`
       CREATE TABLE IF NOT EXISTS appointment_reminders (
