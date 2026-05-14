@@ -13,6 +13,24 @@ function normalizeText(value: string): string {
   return value.trim().toLowerCase();
 }
 
+function buildBotCard(title: string, sections: string[], footer?: string): string {
+  return [
+    `*${title}*`,
+    '',
+    ...sections,
+    footer ? '' : null,
+    footer ? `_${footer}_` : null
+  ].filter((line): line is string => line !== null).join('\n');
+}
+
+function buildBulletList(lines: string[]): string[] {
+  return lines.map((line) => `• ${line}`);
+}
+
+function buildNumberedList(lines: string[]): string[] {
+  return lines.map((line, index) => `${index + 1}. ${line}`);
+}
+
 function isStartBookingCommand(value: string): boolean {
   return ['turno', 'agendar', 'reservar', 'nuevo turno', 'quiero un turno'].some((keyword) => value.includes(keyword));
 }
@@ -22,12 +40,20 @@ function isHelpCommand(value: string): boolean {
 }
 
 function buildHelpMessage(): string {
-  return [
-    'Hola. Soy Nexo Bot.',
-    'Escribe "turno" para agendar un turno.',
-    'Escribe "cancelar" para cancelar tu turno activo.',
-    'Te voy a mostrar fechas y horas para elegir por número.'
-  ].join('\n');
+  return buildBotCard(
+    'Nexo Bot',
+    [
+      'Hola, soy tu asistente de turnos por WhatsApp.',
+      '',
+      '*Opciones disponibles*',
+      ...buildNumberedList([
+        'Escribe "turno" para agendar un turno.',
+        'Escribe "cancelar" para anular tu turno activo.',
+        'Escribe "ayuda" para volver a ver este menú.'
+      ])
+    ],
+    'Responde con una sola opción para continuar.'
+  );
 }
 
 async function getSelectableAppointmentDates(appointments: AppointmentService): Promise<Array<{ value: string; label: string }>> {
@@ -48,23 +74,45 @@ async function buildDateSelectionMessage(appointments: AppointmentService): Prom
   const selectableDates = await getSelectableAppointmentDates(appointments);
 
   if (selectableDates.length === 0) {
-    return 'No hay disponibilidad en los próximos días. Intenta nuevamente más tarde.';
+    return buildBotCard(
+      'Nexo Bot',
+      [
+        '*Sin disponibilidad*',
+        'No hay turnos disponibles en los próximos días.'
+      ],
+      'Intenta nuevamente más tarde.'
+    );
   }
 
-  return [
-    'Elige una fecha para tu turno respondiendo con el número:',
-    ...selectableDates.map((date, index) => `${index + 1}. ${date.label} (${date.value})`),
-    'Si prefieres, también puedes escribir la fecha exacta en formato AAAA-MM-DD.'
-  ].join('\n');
+  return buildBotCard(
+    'Nexo Bot',
+    [
+      '*Selecciona una fecha*',
+      'Responde con el número de la opción que prefieras:',
+      '',
+      ...buildNumberedList(selectableDates.map((date) => `${date.label} (${date.value})`)),
+      '',
+      'También puedes escribir la fecha exacta en formato AAAA-MM-DD.'
+    ],
+    'Solo se muestran días con disponibilidad.'
+  );
 }
 
 function buildTimeSelectionMessage(dateValue: string, availableHours: Array<{ hour: number; remaining: number }>): string {
-  return [
-    `Fecha seleccionada: ${dateValue}.`,
-    'Elige una hora respondiendo con el número:',
-    ...availableHours.map((slot, index) => `${index + 1}. ${formatHourLabel(slot.hour)} (${slot.remaining} cupos)`),
-    'Si quieres cambiar la fecha, escribe "fecha".'
-  ].join('\n');
+  return buildBotCard(
+    'Nexo Bot',
+    [
+      '*Selecciona una hora*',
+      `Fecha: ${dateValue}`,
+      '',
+      'Responde con el número de la hora:',
+      '',
+      ...buildNumberedList(availableHours.map((slot) => `${formatHourLabel(slot.hour)} (${slot.remaining} cupos)`)),
+      '',
+      'Si quieres cambiar la fecha, escribe "fecha".'
+    ],
+    'La disponibilidad se actualiza en tiempo real.'
+  );
 }
 
 export function createWhatsAppClient(): Client {
@@ -125,7 +173,7 @@ export function registerBotHandlers(client: Client): void {
       await handleMessage({ client, message, phone, contactJid, text, conversations, customers, appointments });
     } catch (error) {
       console.error('Error procesando mensaje:', error);
-      await message.reply('No pude procesar tu mensaje en este momento. Intenta nuevamente.');
+      await message.reply(buildBotCard('Nexo Bot', ['No pude procesar tu mensaje en este momento.'], 'Intenta nuevamente en unos segundos.'));
     }
   });
 }
@@ -148,7 +196,7 @@ async function handleMessage(context: MessageContext): Promise<void> {
 
   if (text === 'salir') {
     await conversations.clearSession(phone);
-    await message.reply('Flujo reiniciado. Escribe "turno" para comenzar de nuevo.');
+    await message.reply(buildBotCard('Nexo Bot', ['Flujo reiniciado correctamente.'], 'Escribe "turno" para comenzar de nuevo.'));
     return;
   }
 
@@ -156,18 +204,18 @@ async function handleMessage(context: MessageContext): Promise<void> {
     const customer = await customers.findByContact(phone, contactJid);
 
     if (!customer) {
-      await message.reply('No encontré tu ficha para cancelar la cita. Escribe "turno" para registrarte de nuevo.');
+      await message.reply(buildBotCard('Nexo Bot', ['No encontré tu ficha para cancelar la cita.'], 'Escribe "turno" para registrarte de nuevo.'));
       return;
     }
 
     const canceled = await appointments.cancelActiveAppointmentByCustomerId(customer.id);
     if (!canceled) {
-      await message.reply('No encontré un turno activo para cancelar.');
+      await message.reply(buildBotCard('Nexo Bot', ['No encontré un turno activo para cancelar.'], 'Si ya no tienes turno, no necesitas hacer nada.'));
       return;
     }
 
     await conversations.clearSession(phone);
-    await message.reply('Tu turno fue cancelado correctamente.');
+    await message.reply(buildBotCard('Nexo Bot', ['Tu turno fue cancelado correctamente.'], 'Si quieres, puedes agendar uno nuevo.'));
     return;
   }
 
@@ -186,7 +234,7 @@ async function handleMessage(context: MessageContext): Promise<void> {
 
     if (!customer) {
       await conversations.saveSession(phone, 'awaiting_full_name', {});
-      await message.reply('Perfecto. Envíame tu nombre completo.');
+      await message.reply(buildBotCard('Nexo Bot', ['*Registro inicial*', 'Envíame tu nombre completo para continuar.'], 'Usa nombres y apellidos completos.'));
       return;
     }
 
@@ -199,7 +247,7 @@ async function handleMessage(context: MessageContext): Promise<void> {
     return;
   }
 
-  await message.reply('Escribe "turno" para agendar o "cancelar" para anular un turno.');
+  await message.reply(buildBotCard('Nexo Bot', ['Escribe "turno" para agendar o "cancelar" para anular un turno.'], 'Si necesitas ayuda, escribe "ayuda".'));
 }
 
 async function continueConversation(context: MessageContext, step: ConversationStep, payload: ConversationPayload): Promise<void> {
@@ -207,13 +255,13 @@ async function continueConversation(context: MessageContext, step: ConversationS
 
   if (step === 'awaiting_full_name') {
     await conversations.saveSession(phone, 'awaiting_nit', { ...payload, fullName: message.body.trim() });
-    await message.reply('Gracias. Ahora envíame el NIT de la empresa.');
+    await message.reply(buildBotCard('Nexo Bot', ['Gracias.'], 'Ahora envíame el NIT de la empresa.'));
     return;
   }
 
   if (step === 'awaiting_nit') {
     await conversations.saveSession(phone, 'awaiting_business_name', { ...payload, nit: message.body.trim() });
-    await message.reply('Perfecto. Ahora envíame la razón social de la empresa.');
+    await message.reply(buildBotCard('Nexo Bot', ['Perfecto.'], 'Ahora envíame la razón social de la empresa.'));
     return;
   }
 
@@ -224,7 +272,7 @@ async function continueConversation(context: MessageContext, step: ConversationS
 
     if (!fullName || !nit) {
       await conversations.clearSession(phone);
-      await message.reply('No pude completar el registro. Escribe "turno" para empezar de nuevo.');
+      await message.reply(buildBotCard('Nexo Bot', ['No pude completar el registro.'], 'Escribe "turno" para empezar de nuevo.'));
       return;
     }
 
@@ -243,13 +291,13 @@ async function continueConversation(context: MessageContext, step: ConversationS
     const selectedDate = resolveDateSelection(text, dates);
 
     if (!selectedDate) {
-      await message.reply('Elige una opción válida o escribe una fecha AAAA-MM-DD con disponibilidad.');
+      await message.reply(buildBotCard('Nexo Bot', ['La opción no es válida o no tiene disponibilidad.'], 'Elige un número de la lista o escribe una fecha AAAA-MM-DD.'));
       return;
     }
 
     const availableHours = await appointments.getAvailableHoursForDate(selectedDate);
     if (availableHours.length === 0) {
-      await message.reply('No hay horas disponibles para esa fecha. Escribe "turno" para elegir otro día.');
+      await message.reply(buildBotCard('Nexo Bot', ['No hay horas disponibles para esa fecha.'], 'Escribe "turno" para elegir otro día.'));
       await conversations.clearSession(phone);
       return;
     }
@@ -267,14 +315,14 @@ async function continueConversation(context: MessageContext, step: ConversationS
     const customer = await customers.findByContact(phone, contactJid);
     if (!customer) {
       await conversations.clearSession(phone);
-      await message.reply('No encontré tu ficha. Escribe "turno" para registrarte de nuevo.');
+      await message.reply(buildBotCard('Nexo Bot', ['No encontré tu ficha.'], 'Escribe "turno" para registrarte de nuevo.'));
       return;
     }
 
     const selectedDate = payload.selectedDate;
     if (!selectedDate) {
       await conversations.clearSession(phone);
-      await message.reply('Perdí la fecha seleccionada. Escribe "turno" para empezar de nuevo.');
+      await message.reply(buildBotCard('Nexo Bot', ['Perdí la fecha seleccionada.'], 'Escribe "turno" para empezar de nuevo.'));
       return;
     }
 
@@ -292,34 +340,40 @@ async function continueConversation(context: MessageContext, step: ConversationS
     const selectedHour = resolveHourSelection(text, availableHours);
 
     if (selectedHour === null) {
-      await message.reply('Elige una hora válida o escribe "fecha" para cambiar el día.');
+      await message.reply(buildBotCard('Nexo Bot', ['La hora elegida no es válida.'], 'Escribe "fecha" para cambiar el día o responde con un número válido.'));
       return;
     }
 
     const parsed = parseAppointmentInput(`${selectedDate} ${selectedHour.toString().padStart(2, '0')}:00`);
     if (!parsed) {
-      await message.reply('No pude construir la fecha del turno. Intenta de nuevo.');
+      await message.reply(buildBotCard('Nexo Bot', ['No pude construir la fecha del turno.'], 'Intenta de nuevo.'));
       return;
     }
 
     try {
       const booked = await appointments.createAppointment(customer.id, parsed.appointmentDate, parsed.appointmentHour, parsed.startAt);
       await conversations.clearSession(phone);
-      await message.reply([
-        'Tu turno quedó agendado correctamente.',
-        `Fecha y hora: ${parsed.appointmentDate} ${parsed.appointmentHour.toString().padStart(2, '0')}:00`,
-        `Número de turno: ${formatDailyTurnNumber(booked.dailyTurnNumber)}`
-      ].join('\n'));
+      await message.reply(buildBotCard(
+        'Nexo Bot',
+        [
+          '*Turno agendado*',
+          'Tu turno quedó confirmado correctamente.',
+          '',
+          `Fecha y hora: ${parsed.appointmentDate} ${parsed.appointmentHour.toString().padStart(2, '0')}:00`,
+          `Número de turno: *${formatDailyTurnNumber(booked.dailyTurnNumber)}*`
+        ],
+        'Guarda este mensaje como comprobante.'
+      ));
       return;
     } catch (error) {
       const messageText = error instanceof Error ? error.message : 'No pude agendar tu turno.';
-      await message.reply(messageText);
+      await message.reply(buildBotCard('Nexo Bot', [messageText], 'Revisa la información e inténtalo de nuevo.'));
       return;
     }
   }
 
   await conversations.clearSession(phone);
-  await message.reply('Volvamos a empezar. Escribe "turno" para agendar.');
+  await message.reply(buildBotCard('Nexo Bot', ['Volvamos a empezar.'], 'Escribe "turno" para agendar.'));
 }
 
 function normalizeConversationStep(step: ConversationStep): ConversationStep {
