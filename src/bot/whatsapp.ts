@@ -6,7 +6,7 @@ import { ConversationService } from '../services/conversation.service';
 import { CustomerService } from '../services/customer.service';
 import { ReminderService } from '../services/reminder.service';
 import { ConversationPayload, ConversationStep } from '../models/conversation';
-import { formatHourLabel, getUpcomingAppointmentDates, normalizePhone, parseAppointmentInput } from '../utils/datetime';
+import { formatDailyTurnNumber, formatHourLabel, getUpcomingAppointmentDates, normalizePhone, parseAppointmentInput } from '../utils/datetime';
 import { setLatestWhatsAppQr, setWhatsAppConnected } from '../state/whatsapp-qr';
 
 function normalizeText(value: string): string {
@@ -30,11 +30,30 @@ function buildHelpMessage(): string {
   ].join('\n');
 }
 
-function buildDateSelectionMessage(): string {
-  const dates = getUpcomingAppointmentDates();
+async function getSelectableAppointmentDates(appointments: AppointmentService): Promise<Array<{ value: string; label: string }>> {
+  const upcomingDates = getUpcomingAppointmentDates();
+  const selectableDates: Array<{ value: string; label: string }> = [];
+
+  for (const date of upcomingDates) {
+    const availableHours = await appointments.getAvailableHoursForDate(date.value);
+    if (availableHours.length > 0) {
+      selectableDates.push(date);
+    }
+  }
+
+  return selectableDates;
+}
+
+async function buildDateSelectionMessage(appointments: AppointmentService): Promise<string> {
+  const selectableDates = await getSelectableAppointmentDates(appointments);
+
+  if (selectableDates.length === 0) {
+    return 'No hay disponibilidad en los próximos días. Intenta nuevamente más tarde.';
+  }
+
   return [
     'Elige una fecha para tu turno respondiendo con el número:',
-    ...dates.map((date, index) => `${index + 1}. ${date.label} (${date.value})`),
+    ...selectableDates.map((date, index) => `${index + 1}. ${date.label} (${date.value})`),
     'Si prefieres, también puedes escribir la fecha exacta en formato AAAA-MM-DD.'
   ].join('\n');
 }
@@ -176,7 +195,7 @@ async function handleMessage(context: MessageContext): Promise<void> {
       nit: customer.nit,
       businessName: customer.businessName
     });
-    await message.reply(buildDateSelectionMessage());
+    await message.reply(await buildDateSelectionMessage(appointments));
     return;
   }
 
@@ -215,16 +234,16 @@ async function continueConversation(context: MessageContext, step: ConversationS
       nit,
       businessName
     });
-    await message.reply(buildDateSelectionMessage());
+    await message.reply(await buildDateSelectionMessage(appointments));
     return;
   }
 
   if (step === 'awaiting_date_selection' || step === 'awaiting_appointment') {
-    const dates = getUpcomingAppointmentDates();
+    const dates = await getSelectableAppointmentDates(appointments);
     const selectedDate = resolveDateSelection(text, dates);
 
     if (!selectedDate) {
-      await message.reply('Elige una opción válida o escribe una fecha AAAA-MM-DD que esté dentro de los próximos 7 días.');
+      await message.reply('Elige una opción válida o escribe una fecha AAAA-MM-DD con disponibilidad.');
       return;
     }
 
@@ -265,7 +284,7 @@ async function continueConversation(context: MessageContext, step: ConversationS
         nit: payload.nit,
         businessName: payload.businessName
       });
-      await message.reply(buildDateSelectionMessage());
+      await message.reply(await buildDateSelectionMessage(appointments));
       return;
     }
 
@@ -289,7 +308,7 @@ async function continueConversation(context: MessageContext, step: ConversationS
       await message.reply([
         'Tu turno quedó agendado correctamente.',
         `Fecha y hora: ${parsed.appointmentDate} ${parsed.appointmentHour.toString().padStart(2, '0')}:00`,
-        `Número de turno: ${booked.id}`
+        `Número de turno: ${formatDailyTurnNumber(booked.dailyTurnNumber)}`
       ].join('\n'));
       return;
     } catch (error) {

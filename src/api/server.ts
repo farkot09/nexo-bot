@@ -579,13 +579,14 @@ async function buildDashboardPage(): Promise<string> {
               <p class="subtle">Se filtran por la zona horaria del sistema y puedes marcarlas como cumplidas con un clic.</p>
 
               <div class="toolbar">
-                <input id="appointment-search" class="search" type="search" placeholder="Buscar por cliente, empresa, teléfono o estado" />
+                <input id="appointment-search" class="search" type="search" placeholder="Buscar por turno, cliente, empresa, teléfono o estado" />
               </div>
 
               <div class="table-wrap">
                 <table>
                   <thead>
                     <tr>
+                      <th>Turno</th>
                       <th>Hora</th>
                       <th>Cliente</th>
                       <th>Empresa</th>
@@ -594,7 +595,7 @@ async function buildDashboardPage(): Promise<string> {
                     </tr>
                   </thead>
                   <tbody id="appointments-body">
-                    <tr><td colspan="5">Cargando citas...</td></tr>
+                    <tr><td colspan="6">Cargando citas...</td></tr>
                   </tbody>
                 </table>
               </div>
@@ -717,6 +718,7 @@ async function buildDashboardPage(): Promise<string> {
             const filtered = todayAppointments.filter((appointment) => {
               const haystack = [
                 appointment.id,
+                appointment.dailyTurnNumber,
                 appointment.customerId,
                 appointment.fullName,
                 appointment.businessName,
@@ -732,7 +734,7 @@ async function buildDashboardPage(): Promise<string> {
             renderStats(todayAppointments);
 
             if (filtered.length === 0) {
-              dom.appointmentsBody.innerHTML = '<tr><td colspan="5"><div class="empty">No hay citas que coincidan con el filtro de hoy.</div></td></tr>';
+              dom.appointmentsBody.innerHTML = '<tr><td colspan="6"><div class="empty">No hay citas que coincidan con el filtro de hoy.</div></td></tr>';
             } else {
               dom.appointmentsBody.innerHTML = filtered.map((appointment) => {
                 const badgeClass = appointment.status;
@@ -741,6 +743,7 @@ async function buildDashboardPage(): Promise<string> {
                   : '<button class="inline-button" disabled>Sin acciones</button>';
 
                 return '<tr>' +
+                  '<td><strong>#' + escapeHtml(String(appointment.dailyTurnNumber).padStart(3, '0')) + '</strong></td>' +
                   '<td><strong>' + escapeHtml(formatTime(appointment.startAt)) + '</strong><br /><span style="color:#94a3b8; font-size:12px;">' + escapeHtml(formatDateTime(appointment.startAt)) + '</span></td>' +
                   '<td><strong>' + escapeHtml(appointment.fullName || 'Sin nombre') + '</strong><br /><span style="color:#94a3b8; font-size:12px;">' + escapeHtml(appointment.phone || '') + '</span></td>' +
                   '<td>' + escapeHtml(appointment.businessName || '-') + '</td>' +
@@ -1041,7 +1044,7 @@ async function getCustomerById(id: number): Promise<Record<string, unknown> | nu
 async function listAppointments(): Promise<Array<Record<string, unknown>>> {
   return pool.query(
     `
-      SELECT a.id, a.customer_id AS customerId, a.appointment_date AS appointmentDate,
+      SELECT a.id, a.daily_turn_number AS dailyTurnNumber, a.customer_id AS customerId, a.appointment_date AS appointmentDate,
              a.appointment_hour AS appointmentHour, a.start_at AS startAt, a.status,
              a.canceled_at AS canceledAt, a.cancel_reason AS cancelReason,
              a.created_at AS createdAt, a.updated_at AS updatedAt,
@@ -1057,7 +1060,7 @@ async function listAppointments(): Promise<Array<Record<string, unknown>>> {
 async function getAppointmentById(id: number): Promise<Record<string, unknown> | null> {
   const rows = await pool.query(
     `
-      SELECT a.id, a.customer_id AS customerId, a.appointment_date AS appointmentDate,
+      SELECT a.id, a.daily_turn_number AS dailyTurnNumber, a.customer_id AS customerId, a.appointment_date AS appointmentDate,
              a.appointment_hour AS appointmentHour, a.start_at AS startAt, a.status,
              a.canceled_at AS canceledAt, a.cancel_reason AS cancelReason,
              a.created_at AS createdAt, a.updated_at AS updatedAt,
@@ -1118,14 +1121,25 @@ async function createAppointment(payload: AppointmentPayload): Promise<Record<st
   validateAppointmentPayload(payload);
 
   const startAt = buildStartAt(payload.appointmentDate as string, payload.appointmentHour as number);
+  const nextDailyTurnRows = await pool.query(
+    `
+      SELECT COALESCE(MAX(daily_turn_number), 0) + 1 AS nextDailyTurnNumber
+      FROM appointments
+      WHERE appointment_date = ?
+    `,
+    [payload.appointmentDate]
+  ) as Array<{ nextDailyTurnNumber: number }>;
+
+  const dailyTurnNumber = Number(nextDailyTurnRows[0]?.nextDailyTurnNumber ?? 1);
 
   await pool.query(
     `
-      INSERT INTO appointments (customer_id, appointment_date, appointment_hour, start_at, status, canceled_at, cancel_reason)
-      VALUES (?, ?, ?, ?, ?, ?, ?)
+      INSERT INTO appointments (customer_id, daily_turn_number, appointment_date, appointment_hour, start_at, status, canceled_at, cancel_reason)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?)
     `,
     [
       payload.customerId,
+      dailyTurnNumber,
       payload.appointmentDate,
       payload.appointmentHour,
       formatDatabaseDateTime(startAt),
@@ -1156,6 +1170,16 @@ async function updateAppointment(id: number, payload: AppointmentPayload): Promi
   const nextAppointmentHour = payload.appointmentHour ?? Number(currentAppointment.appointmentHour);
   const nextStatus = payload.status ?? (currentAppointment.status as AppointmentPayload['status']);
   const nextStartAt = buildStartAt(nextAppointmentDate, nextAppointmentHour);
+  const nextDailyTurnNumber = nextAppointmentDate === String(currentAppointment.appointmentDate)
+    ? Number(currentAppointment.dailyTurnNumber)
+    : Number((await pool.query(
+      `
+        SELECT COALESCE(MAX(daily_turn_number), 0) + 1 AS nextDailyTurnNumber
+        FROM appointments
+        WHERE appointment_date = ?
+      `,
+      [nextAppointmentDate]
+    ) as Array<{ nextDailyTurnNumber: number }>)[0]?.nextDailyTurnNumber ?? 1);
   const nextCanceledAt = nextStatus === 'canceled'
     ? (payload.canceledAt ?? currentAppointment.canceledAt ?? null)
     : null;
@@ -1166,12 +1190,13 @@ async function updateAppointment(id: number, payload: AppointmentPayload): Promi
   await pool.query(
     `
       UPDATE appointments
-      SET customer_id = ?, appointment_date = ?, appointment_hour = ?, start_at = ?,
+      SET customer_id = ?, daily_turn_number = ?, appointment_date = ?, appointment_hour = ?, start_at = ?,
           status = ?, canceled_at = ?, cancel_reason = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = ?
     `,
     [
       nextCustomerId,
+      nextDailyTurnNumber,
       nextAppointmentDate,
       nextAppointmentHour,
       formatDatabaseDateTime(nextStartAt),

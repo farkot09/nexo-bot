@@ -3,12 +3,82 @@ import { appConfig } from '../config/env';
 
 const spanishWeekdays = ['lun', 'mar', 'mié', 'jue', 'vie', 'sáb', 'dom'];
 
+interface BusinessHourRange {
+  startHour: number;
+  endHour: number;
+}
+
 export function normalizePhone(rawPhone: string): string {
   return rawPhone.replace(/@c\.us$/u, '').replace(/\D+/gu, '');
 }
 
 export function nowInBusinessZone(): DateTime {
   return DateTime.now().setZone(appConfig.timezone);
+}
+
+function parseBusinessHourRanges(rawRanges: string): BusinessHourRange[] {
+  const trimmed = rawRanges.trim();
+  if (!trimmed) {
+    return [];
+  }
+
+  return trimmed.split(',').map((range) => range.trim()).filter(Boolean).map((range) => {
+    const match = /^(\d{1,2}):(\d{2})-(\d{1,2}):(\d{2})$/u.exec(range);
+
+    if (!match) {
+      throw new Error(`Rango de horario inválido: ${range}`);
+    }
+
+    const startHour = Number(match[1]);
+    const startMinute = Number(match[2]);
+    const endHour = Number(match[3]);
+    const endMinute = Number(match[4]);
+
+    if ([startHour, startMinute, endHour, endMinute].some((value) => Number.isNaN(value))) {
+      throw new Error(`Rango de horario inválido: ${range}`);
+    }
+
+    if (startMinute !== 0 || endMinute !== 0) {
+      throw new Error(`Solo se permiten horas exactas en el rango: ${range}`);
+    }
+
+    if (startHour < 0 || startHour > 23 || endHour < 0 || endHour > 23 || startHour > endHour) {
+      throw new Error(`Rango de horario inválido: ${range}`);
+    }
+
+    return { startHour, endHour };
+  });
+}
+
+function expandBusinessHourRanges(ranges: BusinessHourRange[]): number[] {
+  const hours = new Set<number>();
+
+  for (const range of ranges) {
+    for (let hour = range.startHour; hour <= range.endHour; hour += 1) {
+      hours.add(hour);
+    }
+  }
+
+  return Array.from(hours).sort((left, right) => left - right);
+}
+
+export function getBusinessHoursForDate(appointmentDate: string): number[] {
+  const dateTime = DateTime.fromFormat(appointmentDate, 'yyyy-LL-dd', { zone: appConfig.timezone });
+  if (!dateTime.isValid) {
+    return [];
+  }
+
+  const rawHours = dateTime.weekday === 6
+    ? appConfig.appointmentSaturdayHours
+    : dateTime.weekday === 7
+      ? appConfig.appointmentSundayHours
+      : appConfig.appointmentWeekdayHours;
+
+  return expandBusinessHourRanges(parseBusinessHourRanges(rawHours));
+}
+
+export function formatDailyTurnNumber(turnNumber: number): string {
+  return turnNumber.toString().padStart(3, '0');
 }
 
 export function getUpcomingAppointmentDates(count = 7): Array<{ value: string; label: string }> {

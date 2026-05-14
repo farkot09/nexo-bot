@@ -1,7 +1,7 @@
 import { appConfig } from '../config/env';
 import { pool, SqliteConnection } from '../db/pool';
 import { Appointment } from '../models/conversation';
-import { buildReminderTimestamp, formatDatabaseDateTime, formatBusinessDateTime, nowInBusinessZone } from '../utils/datetime';
+import { buildReminderTimestamp, formatDailyTurnNumber, formatDatabaseDateTime, formatBusinessDateTime, getBusinessHoursForDate, nowInBusinessZone } from '../utils/datetime';
 
 const reminderMinutes = [30, 20, 5];
 
@@ -40,8 +40,9 @@ export class AppointmentService {
 
   async getAvailableHoursForDate(appointmentDate: string): Promise<Array<{ hour: number; remaining: number }>> {
     const availableHours: Array<{ hour: number; remaining: number }> = [];
+    const businessHours = getBusinessHoursForDate(appointmentDate);
 
-    for (let hour = 8; hour <= 17; hour += 1) {
+    for (const hour of businessHours) {
       const booked = await this.countForSlot(appointmentDate, hour);
       const remaining = appConfig.turnCapacityPerHour - booked;
 
@@ -57,8 +58,8 @@ export class AppointmentService {
   async getActiveAppointmentByPhone(phone: string): Promise<Appointment | null> {
     const rows = await pool.query(
       `
-        SELECT a.id, a.customer_id AS customerId, a.appointment_date AS appointmentDate, a.appointment_hour AS appointmentHour,
-               a.start_at AS startAt, a.status
+        SELECT a.id, a.daily_turn_number AS dailyTurnNumber, a.customer_id AS customerId, a.appointment_date AS appointmentDate,
+               a.appointment_hour AS appointmentHour, a.start_at AS startAt, a.status
         FROM appointments a
         INNER JOIN customers c ON c.id = a.customer_id
         WHERE (c.phone = ? OR c.whatsapp_jid = ?)
@@ -79,8 +80,8 @@ export class AppointmentService {
   async getActiveAppointmentByCustomerId(customerId: number): Promise<Appointment | null> {
     const rows = await pool.query(
       `
-        SELECT id, customer_id AS customerId, appointment_date AS appointmentDate, appointment_hour AS appointmentHour,
-               start_at AS startAt, status
+        SELECT id, daily_turn_number AS dailyTurnNumber, customer_id AS customerId, appointment_date AS appointmentDate,
+               appointment_hour AS appointmentHour, start_at AS startAt, status
         FROM appointments
         WHERE customer_id = ?
           AND status = 'pending'
@@ -117,12 +118,23 @@ export class AppointmentService {
         throw new Error('No hay cupos disponibles para esa hora.');
       }
 
+      const nextDailyTurnRows = await connection.query(
+        `
+          SELECT COALESCE(MAX(daily_turn_number), 0) + 1 AS nextDailyTurnNumber
+          FROM appointments
+          WHERE appointment_date = ?
+        `,
+        [appointmentDate]
+      ) as Array<{ nextDailyTurnNumber: number }>;
+
+      const dailyTurnNumber = Number(nextDailyTurnRows[0]?.nextDailyTurnNumber ?? 1);
+
       const inserted = await connection.query(
         `
-          INSERT INTO appointments (customer_id, appointment_date, appointment_hour, start_at, status)
-          VALUES (?, ?, ?, ?, 'pending')
+          INSERT INTO appointments (customer_id, daily_turn_number, appointment_date, appointment_hour, start_at, status)
+          VALUES (?, ?, ?, ?, ?, 'pending')
         `,
-        [customerId, appointmentDate, appointmentHour, formatDatabaseDateTime(startAt)]
+        [customerId, dailyTurnNumber, appointmentDate, appointmentHour, formatDatabaseDateTime(startAt)]
       );
 
       const appointmentId = Number(inserted.insertId);
@@ -133,6 +145,7 @@ export class AppointmentService {
 
       return {
         id: appointmentId,
+        dailyTurnNumber,
         customerId,
         appointmentDate,
         appointmentHour,

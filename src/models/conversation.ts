@@ -31,6 +31,7 @@ export interface Customer {
 
 export interface Appointment {
   id: number;
+  dailyTurnNumber: number;
   customerId: number;
   appointmentDate: string;
   appointmentHour: number;

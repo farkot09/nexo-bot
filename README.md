@@ -19,6 +19,9 @@ Copia `.env.example` a `.env` y ajusta estos valores:
 - `MAX_TURNS_PER_USER_PER_DAY`: máximo de turnos por usuario y día. Valor sugerido: `1`.
 - `APP_TIMEZONE`: zona horaria usada para agendar y mostrar turnos.
 - `APP_PORT`: puerto HTTP donde expone la API JSON básica.
+- `APPOINTMENT_WEEKDAY_HOURS`: rangos de horas para lunes a viernes. Valor sugerido: `08:00-11:00,14:00-17:00`.
+- `APPOINTMENT_SATURDAY_HOURS`: rangos de horas para sábado. Valor sugerido: `08:00-11:00`.
+- `APPOINTMENT_SUNDAY_HOURS`: rangos de horas para domingo. Valor sugerido: vacío para no mostrar disponibilidad.
 - `SQLITE_PATH`: ruta del archivo local de la base de datos.
 
 ## Panel web local
@@ -47,6 +50,14 @@ Las citas trabajan con estos estados:
 - `canceled`: se usa para cancelaciones manuales.
 
 Las citas vencidas dejan de recibir recordatorios y ya no cuentan como activas.
+
+## Numeración diaria
+
+Cada día los turnos se enumeran de forma secuencial desde `001`.
+
+- El número se guarda en la cita para poder buscarlo en el panel.
+- El panel web permite filtrar por ese número junto con cliente, empresa, teléfono y estado.
+- La secuencia se reinicia cada día.
 
 ## Cómo ejecutar
 
