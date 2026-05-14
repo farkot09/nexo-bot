@@ -58,6 +58,62 @@ function escapeHtml(value: string): string {
     .replace(/'/gu, '&#39;');
 }
 
+function buildQrAutoRefreshScript(storageKey: string, resetToken: string, maxRefreshes = 5, intervalMs = 5000): string {
+  return `
+    <script>
+      (function() {
+        const storageKey = ${JSON.stringify(storageKey)};
+        const resetToken = ${JSON.stringify(resetToken)};
+        const maxRefreshes = ${JSON.stringify(maxRefreshes)};
+        const intervalMs = ${JSON.stringify(intervalMs)};
+        const currentToken = ${JSON.stringify(resetToken)};
+        const statusElement = document.getElementById('qr-status');
+        const hintElement = document.getElementById('qr-hint');
+        const manualElement = document.getElementById('qr-manual');
+
+        const storedToken = localStorage.getItem(storageKey + ':token');
+        if (storedToken !== currentToken) {
+          localStorage.setItem(storageKey + ':token', currentToken);
+          localStorage.setItem(storageKey + ':count', '0');
+        }
+
+        const currentCount = Number(localStorage.getItem(storageKey + ':count') ?? '0');
+
+        if (currentCount >= maxRefreshes) {
+          if (statusElement) {
+            statusElement.textContent = 'Actualización detenida';
+          }
+
+          if (hintElement) {
+            hintElement.textContent = 'La página dejó de actualizarse sola. Recarga manualmente para obtener un QR nuevo.';
+          }
+
+          if (manualElement) {
+            manualElement.hidden = false;
+          }
+
+          return;
+        }
+
+        const nextCount = currentCount + 1;
+        localStorage.setItem(storageKey + ':count', String(nextCount));
+
+        if (statusElement) {
+          statusElement.textContent = 'Actualización automática ' + nextCount + ' de ' + maxRefreshes;
+        }
+
+        if (hintElement) {
+          hintElement.textContent = 'La página se actualizará en ' + (intervalMs / 1000) + ' segundos. Después de ' + maxRefreshes + ' intentos, tendrás que recargar manualmente.';
+        }
+
+        setTimeout(function() {
+          window.location.reload();
+        }, intervalMs);
+      })();
+    </script>
+  `;
+}
+
 async function buildWhatsAppQrPage(): Promise<string> {
   if (isWhatsAppConnected()) {
     return `
@@ -65,7 +121,6 @@ async function buildWhatsAppQrPage(): Promise<string> {
       <html lang="es">
         <head>
           <meta charset="utf-8" />
-          <meta http-equiv="refresh" content="5" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>Nexo Bot QR</title>
           <style>
@@ -121,19 +176,24 @@ async function buildWhatsAppQrPage(): Promise<string> {
       <html lang="es">
         <head>
           <meta charset="utf-8" />
-          <meta http-equiv="refresh" content="3" />
           <meta name="viewport" content="width=device-width, initial-scale=1" />
           <title>Nexo Bot QR</title>
           <style>
             body { font-family: Arial, sans-serif; margin: 0; min-height: 100vh; display: grid; place-items: center; background: #f4f7fb; color: #1f2937; }
             .card { background: white; border-radius: 20px; padding: 32px; box-shadow: 0 20px 60px rgba(15, 23, 42, 0.12); text-align: center; max-width: 520px; }
+            .status { display: inline-block; margin-bottom: 12px; padding: 6px 12px; border-radius: 999px; background: #dbeafe; color: #1d4ed8; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; font-size: 12px; }
+            .hint { color: #475569; line-height: 1.5; }
+            .manual { margin-top: 16px; padding: 12px 16px; border-radius: 12px; background: #eff6ff; color: #1d4ed8; font-weight: 700; }
           </style>
         </head>
         <body>
           <div class="card">
+            <div class="status" id="qr-status">Generando QR</div>
             <h1>Esperando QR de WhatsApp</h1>
-            <p>El bot todavía no generó un código. Mantén esta página abierta y se actualizará sola.</p>
+            <p class="hint" id="qr-hint">El bot todavía no generó un código. Mantén esta página abierta y se actualizará sola.</p>
+            <div class="manual" id="qr-manual" hidden>La página ya no se actualizará sola. Recarga manualmente para intentar de nuevo.</div>
           </div>
+          ${buildQrAutoRefreshScript('nexo-bot-qr-waiting', 'waiting')}
         </body>
       </html>
     `;
@@ -146,7 +206,6 @@ async function buildWhatsAppQrPage(): Promise<string> {
     <html lang="es">
       <head>
         <meta charset="utf-8" />
-        <meta http-equiv="refresh" content="5" />
         <meta name="viewport" content="width=device-width, initial-scale=1" />
         <title>Nexo Bot QR</title>
         <style>
@@ -176,17 +235,22 @@ async function buildWhatsAppQrPage(): Promise<string> {
             margin: 16px 0 8px;
           }
           .hint { color: #475569; line-height: 1.5; }
+          .status { display: inline-block; margin-bottom: 12px; padding: 6px 12px; border-radius: 999px; background: #dbeafe; color: #1d4ed8; font-weight: 700; text-transform: uppercase; letter-spacing: 0.06em; font-size: 12px; }
+          .manual { margin-top: 16px; padding: 12px 16px; border-radius: 12px; background: #eff6ff; color: #1d4ed8; font-weight: 700; }
           code { background: #f1f5f9; padding: 2px 6px; border-radius: 6px; }
         </style>
       </head>
       <body>
         <div class="card">
+          <div class="status" id="qr-status">Actualización automática 1 de 5</div>
           <h1>QR de WhatsApp</h1>
-          <p class="hint">Escanéalo desde WhatsApp Web para vincular Nexo Bot.</p>
+          <p class="hint" id="qr-hint">Escanéalo desde WhatsApp Web para vincular Nexo Bot.</p>
           <div class="qr">${svg}</div>
           <p class="hint">Si el código cambia, esta página se actualiza sola cada 5 segundos.</p>
           <p class="hint">API local: <code>GET /api/whatsapp/qr</code></p>
+          <div class="manual" id="qr-manual" hidden>La página ya no se actualizará sola. Recarga manualmente para obtener un QR nuevo.</div>
         </div>
+        ${buildQrAutoRefreshScript('nexo-bot-qr', qr)}
       </body>
     </html>
   `;
