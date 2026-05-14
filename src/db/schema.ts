@@ -18,6 +18,21 @@ async function createAppointmentsTable(connection: Awaited<ReturnType<typeof poo
   `);
 }
 
+async function createAppointmentRemindersTable(connection: Awaited<ReturnType<typeof pool.getConnection>>): Promise<void> {
+  await connection.query(`
+    CREATE TABLE IF NOT EXISTS appointment_reminders (
+      id INTEGER PRIMARY KEY AUTOINCREMENT,
+      appointment_id INTEGER NOT NULL,
+      reminder_minutes INTEGER NOT NULL,
+      scheduled_for TEXT NOT NULL,
+      sent_at TEXT NULL,
+      created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
+      UNIQUE (appointment_id, reminder_minutes),
+      FOREIGN KEY (appointment_id) REFERENCES appointments (id) ON DELETE CASCADE ON UPDATE CASCADE
+    )
+  `);
+}
+
 export async function ensureSchema(): Promise<void> {
   const connection = await pool.getConnection();
 
@@ -92,18 +107,51 @@ export async function ensureSchema(): Promise<void> {
       await createAppointmentsTable(connection);
     }
 
-    await connection.query(`
-      CREATE TABLE IF NOT EXISTS appointment_reminders (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        appointment_id INTEGER NOT NULL,
-        reminder_minutes INTEGER NOT NULL,
-        scheduled_for TEXT NOT NULL,
-        sent_at TEXT NULL,
-        created_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP,
-        UNIQUE (appointment_id, reminder_minutes),
-        FOREIGN KEY (appointment_id) REFERENCES appointments (id) ON DELETE CASCADE ON UPDATE CASCADE
-      )
-    `);
+    const reminderSchemaRows = await connection.query(
+      `
+        SELECT sql
+        FROM sqlite_master
+        WHERE type = 'table'
+          AND name = 'appointment_reminders'
+        LIMIT 1
+      `
+    ) as Array<{ sql: string | null }>;
+
+    const reminderTableSql = reminderSchemaRows[0]?.sql ?? null;
+
+    if (!reminderTableSql) {
+      await createAppointmentRemindersTable(connection);
+    } else if (reminderTableSql.includes('appointments_legacy')) {
+      await connection.beginTransaction();
+
+      try {
+        await connection.query('PRAGMA foreign_keys = OFF');
+        await connection.query('ALTER TABLE appointment_reminders RENAME TO appointment_reminders_legacy');
+        await createAppointmentRemindersTable(connection);
+        await connection.query(`
+          INSERT INTO appointment_reminders (
+            id, appointment_id, reminder_minutes, scheduled_for, sent_at, created_at
+          )
+          SELECT
+            id,
+            appointment_id,
+            reminder_minutes,
+            scheduled_for,
+            sent_at,
+            created_at
+          FROM appointment_reminders_legacy
+        `);
+        await connection.query('DROP TABLE appointment_reminders_legacy');
+        await connection.query('PRAGMA foreign_keys = ON');
+        await connection.commit();
+      } catch (error) {
+        await connection.rollback();
+        await connection.query('PRAGMA foreign_keys = ON');
+        throw error;
+      }
+    } else {
+      await createAppointmentRemindersTable(connection);
+    }
 
     await connection.query(`
       CREATE TABLE IF NOT EXISTS conversation_sessions (

@@ -21,6 +21,33 @@ Copia `.env.example` a `.env` y ajusta estos valores:
 - `APP_PORT`: puerto HTTP donde expone la API JSON básica.
 - `SQLITE_PATH`: ruta del archivo local de la base de datos.
 
+## Panel web local
+
+La API HTTP también expone una página en `http://localhost:3000/` y `http://localhost:3000/dashboard` para operar el bot desde el navegador.
+
+Desde ese panel puedes:
+
+- ver las citas del día,
+- revisar el listado de clientes,
+- marcar una cita como cumplida.
+
+El panel consume directamente los endpoints JSON existentes:
+
+- `GET /api/customers`
+- `GET /api/appointments`
+- `PUT /api/appointments/:id`
+
+## Estados de las citas
+
+Las citas trabajan con estos estados:
+
+- `pending`: se asigna al crear la cita,
+- `completed`: lo marca manualmente el usuario desde el panel,
+- `expired`: se asigna automáticamente 1 hora después de la hora programada,
+- `canceled`: se usa para cancelaciones manuales.
+
+Las citas vencidas dejan de recibir recordatorios y ya no cuentan como activas.
+
 ## Cómo ejecutar
 
 1. Instala dependencias:

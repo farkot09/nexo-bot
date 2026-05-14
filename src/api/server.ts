@@ -192,6 +192,694 @@ async function buildWhatsAppQrPage(): Promise<string> {
   `;
 }
 
+async function buildDashboardPage(): Promise<string> {
+  const todayKey = DateTime.now().setZone(appConfig.timezone).toFormat('yyyy-LL-dd');
+  const dashboardConfig = JSON.stringify({
+    apiBase: '',
+    timeZone: appConfig.timezone,
+    todayKey
+  });
+
+  return `
+    <!doctype html>
+    <html lang="es">
+      <head>
+        <meta charset="utf-8" />
+        <meta name="viewport" content="width=device-width, initial-scale=1" />
+        <title>Nexo Bot | Panel</title>
+        <style>
+          :root {
+            color-scheme: light;
+            --bg: #07111f;
+            --bg-soft: #0f1b30;
+            --panel: rgba(8, 17, 31, 0.82);
+            --panel-strong: #0d1729;
+            --text: #e5eefb;
+            --muted: #94a3b8;
+            --line: rgba(148, 163, 184, 0.18);
+            --accent: #7dd3fc;
+            --accent-strong: #38bdf8;
+            --success: #34d399;
+            --warning: #fbbf24;
+            --danger: #fb7185;
+            --shadow: 0 28px 80px rgba(2, 8, 23, 0.45);
+          }
+
+          * { box-sizing: border-box; }
+
+          body {
+            margin: 0;
+            min-height: 100vh;
+            background:
+              radial-gradient(circle at top left, rgba(56, 189, 248, 0.24), transparent 32%),
+              radial-gradient(circle at top right, rgba(52, 211, 153, 0.18), transparent 28%),
+              linear-gradient(180deg, #050b15 0%, #091421 38%, #0a1220 100%);
+            color: var(--text);
+            font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+          }
+
+          .page {
+            width: min(1360px, calc(100vw - 32px));
+            margin: 0 auto;
+            padding: 28px 0 40px;
+          }
+
+          .hero {
+            display: grid;
+            grid-template-columns: 1.4fr 0.9fr;
+            gap: 20px;
+            align-items: stretch;
+            margin-bottom: 20px;
+          }
+
+          .hero-card,
+          .panel {
+            background: var(--panel);
+            border: 1px solid var(--line);
+            box-shadow: var(--shadow);
+            backdrop-filter: blur(18px);
+          }
+
+          .hero-card {
+            border-radius: 28px;
+            padding: 28px;
+            position: relative;
+            overflow: hidden;
+          }
+
+          .hero-card::after {
+            content: '';
+            position: absolute;
+            inset: auto -120px -120px auto;
+            width: 260px;
+            height: 260px;
+            border-radius: 50%;
+            background: radial-gradient(circle, rgba(125, 211, 252, 0.24), transparent 68%);
+            pointer-events: none;
+          }
+
+          .eyebrow {
+            display: inline-flex;
+            align-items: center;
+            gap: 8px;
+            padding: 8px 12px;
+            border-radius: 999px;
+            background: rgba(56, 189, 248, 0.12);
+            color: var(--accent);
+            font-size: 12px;
+            font-weight: 700;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+          }
+
+          h1 {
+            margin: 16px 0 10px;
+            font-size: clamp(2rem, 4.2vw, 4rem);
+            line-height: 0.98;
+            letter-spacing: -0.05em;
+          }
+
+          .lead {
+            margin: 0;
+            max-width: 62ch;
+            color: var(--muted);
+            line-height: 1.6;
+            font-size: 1rem;
+          }
+
+          .actions {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 12px;
+            margin-top: 20px;
+          }
+
+          .button {
+            appearance: none;
+            border: 0;
+            cursor: pointer;
+            padding: 12px 16px;
+            border-radius: 14px;
+            font: inherit;
+            font-weight: 700;
+            transition: transform 0.16s ease, box-shadow 0.16s ease, background 0.16s ease;
+          }
+
+          .button:hover { transform: translateY(-1px); }
+          .button:active { transform: translateY(0); }
+
+          .button.primary {
+            color: #04111f;
+            background: linear-gradient(135deg, #7dd3fc, #34d399);
+            box-shadow: 0 16px 40px rgba(52, 211, 153, 0.22);
+          }
+
+          .button.secondary {
+            color: var(--text);
+            background: rgba(148, 163, 184, 0.12);
+            border: 1px solid var(--line);
+          }
+
+          .mini-grid {
+            display: grid;
+            grid-template-columns: repeat(3, 1fr);
+            gap: 14px;
+          }
+
+          .stat,
+          .panel {
+            border-radius: 24px;
+          }
+
+          .stat {
+            padding: 18px;
+            background: rgba(7, 16, 30, 0.8);
+            border: 1px solid var(--line);
+          }
+
+          .stat span {
+            display: block;
+            color: var(--muted);
+            font-size: 13px;
+            margin-bottom: 8px;
+          }
+
+          .stat strong {
+            font-size: clamp(1.5rem, 3vw, 2.2rem);
+            letter-spacing: -0.04em;
+          }
+
+          .layout {
+            display: grid;
+            grid-template-columns: minmax(0, 1.4fr) minmax(320px, 0.8fr);
+            gap: 20px;
+          }
+
+          .panel {
+            padding: 22px;
+          }
+
+          .panel h2 {
+            margin: 0 0 6px;
+            font-size: 1.15rem;
+          }
+
+          .panel p.subtle {
+            margin: 0 0 16px;
+            color: var(--muted);
+            font-size: 0.95rem;
+          }
+
+          .toolbar {
+            display: flex;
+            gap: 12px;
+            flex-wrap: wrap;
+            align-items: center;
+            margin-bottom: 16px;
+          }
+
+          .search {
+            flex: 1 1 220px;
+            min-width: 0;
+            padding: 12px 14px;
+            border-radius: 14px;
+            border: 1px solid var(--line);
+            background: rgba(8, 17, 31, 0.84);
+            color: var(--text);
+            font: inherit;
+            outline: none;
+          }
+
+          .search::placeholder { color: #64748b; }
+
+          .table-wrap {
+            overflow: auto;
+            border: 1px solid var(--line);
+            border-radius: 18px;
+          }
+
+          table {
+            width: 100%;
+            border-collapse: collapse;
+            min-width: 820px;
+          }
+
+          th, td {
+            padding: 14px 16px;
+            border-bottom: 1px solid rgba(148, 163, 184, 0.12);
+            text-align: left;
+            vertical-align: top;
+          }
+
+          th {
+            position: sticky;
+            top: 0;
+            background: rgba(10, 18, 32, 0.98);
+            color: #cbd5e1;
+            font-size: 12px;
+            letter-spacing: 0.08em;
+            text-transform: uppercase;
+          }
+
+          tr:hover td { background: rgba(148, 163, 184, 0.04); }
+
+          .badge {
+            display: inline-flex;
+            align-items: center;
+            justify-content: center;
+            gap: 6px;
+            padding: 6px 10px;
+            border-radius: 999px;
+            font-size: 12px;
+            font-weight: 700;
+            white-space: nowrap;
+          }
+
+          .badge.pending { background: rgba(251, 191, 36, 0.14); color: #fcd34d; }
+          .badge.completed { background: rgba(52, 211, 153, 0.14); color: #6ee7b7; }
+          .badge.expired { background: rgba(251, 113, 133, 0.14); color: #fda4af; }
+          .badge.canceled { background: rgba(148, 163, 184, 0.14); color: #cbd5e1; }
+
+          .inline-button {
+            border: 1px solid rgba(125, 211, 252, 0.24);
+            background: rgba(56, 189, 248, 0.12);
+            color: #dff7ff;
+            border-radius: 12px;
+            padding: 9px 12px;
+            font: inherit;
+            font-size: 13px;
+            font-weight: 700;
+            cursor: pointer;
+          }
+
+          .inline-button:disabled {
+            opacity: 0.5;
+            cursor: not-allowed;
+          }
+
+          .clients {
+            display: grid;
+            gap: 12px;
+          }
+
+          .client-card {
+            padding: 16px;
+            border-radius: 18px;
+            border: 1px solid rgba(148, 163, 184, 0.12);
+            background: rgba(8, 17, 31, 0.65);
+          }
+
+          .client-card strong {
+            display: block;
+            margin-bottom: 4px;
+            font-size: 1rem;
+          }
+
+          .client-card .meta {
+            color: var(--muted);
+            font-size: 13px;
+            line-height: 1.55;
+          }
+
+          .empty {
+            padding: 24px;
+            border: 1px dashed rgba(148, 163, 184, 0.24);
+            border-radius: 18px;
+            color: var(--muted);
+            text-align: center;
+          }
+
+          .footer-note {
+            margin-top: 18px;
+            color: var(--muted);
+            font-size: 13px;
+          }
+
+          .error {
+            margin-top: 14px;
+            color: #fda4af;
+            font-size: 14px;
+          }
+
+          @media (max-width: 1080px) {
+            .hero,
+            .layout {
+              grid-template-columns: 1fr;
+            }
+
+            .mini-grid {
+              grid-template-columns: repeat(3, minmax(0, 1fr));
+            }
+          }
+
+          @media (max-width: 760px) {
+            .page {
+              width: min(100vw - 20px, 1360px);
+              padding-top: 16px;
+            }
+
+            .hero-card,
+            .panel {
+              padding: 18px;
+              border-radius: 22px;
+            }
+
+            .mini-grid {
+              grid-template-columns: 1fr;
+            }
+          }
+        </style>
+      </head>
+      <body>
+        <main class="page">
+          <section class="hero">
+            <article class="hero-card">
+              <div class="eyebrow">Panel operativo</div>
+              <h1>Citas del día, clientes y cierre manual</h1>
+              <p class="lead">
+                Este panel consume la API local de Nexo Bot para mostrar las citas de hoy,
+                listar los clientes registrados y marcar una cita como cumplida sin salir del navegador.
+              </p>
+              <div class="actions">
+                <button class="button primary" id="refresh-button" type="button">Actualizar datos</button>
+                <a class="button secondary" href="/api/whatsapp/qr" style="text-decoration:none; display:inline-flex; align-items:center;">Ver QR de WhatsApp</a>
+              </div>
+            </article>
+
+            <aside class="mini-grid" id="stats-grid">
+              <div class="stat"><span>Citas de hoy</span><strong id="today-total">0</strong></div>
+              <div class="stat"><span>Pendientes</span><strong id="pending-total">0</strong></div>
+              <div class="stat"><span>Clientes</span><strong id="customers-total">0</strong></div>
+            </aside>
+          </section>
+
+          <section class="layout">
+            <article class="panel">
+              <h2>Citas del día</h2>
+              <p class="subtle">Se filtran por la zona horaria del sistema y puedes marcarlas como cumplidas con un clic.</p>
+
+              <div class="toolbar">
+                <input id="appointment-search" class="search" type="search" placeholder="Buscar por cliente, empresa, teléfono o estado" />
+              </div>
+
+              <div class="table-wrap">
+                <table>
+                  <thead>
+                    <tr>
+                      <th>Hora</th>
+                      <th>Cliente</th>
+                      <th>Empresa</th>
+                      <th>Estado</th>
+                      <th>Acciones</th>
+                    </tr>
+                  </thead>
+                  <tbody id="appointments-body">
+                    <tr><td colspan="5">Cargando citas...</td></tr>
+                  </tbody>
+                </table>
+              </div>
+
+              <div class="footer-note" id="appointments-summary"></div>
+              <div class="error" id="appointments-error" hidden></div>
+            </article>
+
+            <article class="panel">
+              <h2>Clientes</h2>
+              <p class="subtle">Listado directo desde el endpoint de clientes.</p>
+
+              <div class="toolbar">
+                <input id="customer-search" class="search" type="search" placeholder="Buscar cliente o empresa" />
+              </div>
+
+              <div class="clients" id="customers-list">
+                <div class="empty">Cargando clientes...</div>
+              </div>
+
+              <div class="footer-note" id="customers-summary"></div>
+              <div class="error" id="customers-error" hidden></div>
+            </article>
+          </section>
+        </main>
+
+        <script id="dashboard-config" type="application/json">${dashboardConfig}</script>
+        <script>
+          const config = JSON.parse(document.getElementById('dashboard-config').textContent);
+          const state = {
+            appointments: [],
+            customers: [],
+            loading: false,
+            error: ''
+          };
+
+          const dom = {
+            todayTotal: document.getElementById('today-total'),
+            pendingTotal: document.getElementById('pending-total'),
+            customersTotal: document.getElementById('customers-total'),
+            appointmentsBody: document.getElementById('appointments-body'),
+            appointmentsSummary: document.getElementById('appointments-summary'),
+            appointmentsError: document.getElementById('appointments-error'),
+            customersList: document.getElementById('customers-list'),
+            customersSummary: document.getElementById('customers-summary'),
+            customersError: document.getElementById('customers-error'),
+            appointmentSearch: document.getElementById('appointment-search'),
+            customerSearch: document.getElementById('customer-search'),
+            refreshButton: document.getElementById('refresh-button')
+          };
+
+          function escapeHtml(value) {
+            return String(value).replace(/[&<>'"]/g, function(character) {
+              const replacements = {
+                '&': '&amp;',
+                '<': '&lt;',
+                '>': '&gt;',
+                '"': '&quot;',
+                "'": '&#39;'
+              };
+
+              return replacements[character] || character;
+            });
+          }
+
+          function formatDateTime(value) {
+            const date = new Date(value);
+            return new Intl.DateTimeFormat('es-CO', {
+              dateStyle: 'medium',
+              timeStyle: 'short',
+              timeZone: config.timeZone
+            }).format(date);
+          }
+
+          function formatTime(value) {
+            const date = new Date(value);
+            return new Intl.DateTimeFormat('es-CO', {
+              hour: '2-digit',
+              minute: '2-digit',
+              timeZone: config.timeZone,
+              hour12: false
+            }).format(date);
+          }
+
+          function dateKey(value) {
+            const date = new Date(value);
+            return new Intl.DateTimeFormat('en-CA', {
+              year: 'numeric',
+              month: '2-digit',
+              day: '2-digit',
+              timeZone: config.timeZone
+            }).format(date);
+          }
+
+          function normalizeText(value) {
+            return String(value ?? '').toLowerCase();
+          }
+
+          function statusLabel(status) {
+            if (status === 'pending') return 'Pendiente';
+            if (status === 'completed') return 'Cumplida';
+            if (status === 'expired') return 'Vencida';
+            if (status === 'canceled') return 'Cancelada';
+            return status;
+          }
+
+          function isActionable(appointment) {
+            return appointment.status === 'pending';
+          }
+
+          function renderStats(todayAppointments) {
+            dom.todayTotal.textContent = String(todayAppointments.length);
+            dom.pendingTotal.textContent = String(todayAppointments.filter((appointment) => appointment.status === 'pending').length);
+            dom.customersTotal.textContent = String(state.customers.length);
+          }
+
+          function renderAppointments() {
+            const search = normalizeText(dom.appointmentSearch.value);
+            const todayAppointments = state.appointments.filter((appointment) => dateKey(appointment.startAt) === config.todayKey);
+            const filtered = todayAppointments.filter((appointment) => {
+              const haystack = [
+                appointment.id,
+                appointment.customerId,
+                appointment.fullName,
+                appointment.businessName,
+                appointment.phone,
+                appointment.status,
+                appointment.appointmentDate,
+                appointment.appointmentHour
+              ].join(' ');
+
+              return normalizeText(haystack).includes(search);
+            });
+
+            renderStats(todayAppointments);
+
+            if (filtered.length === 0) {
+              dom.appointmentsBody.innerHTML = '<tr><td colspan="5"><div class="empty">No hay citas que coincidan con el filtro de hoy.</div></td></tr>';
+            } else {
+              dom.appointmentsBody.innerHTML = filtered.map((appointment) => {
+                const badgeClass = appointment.status;
+                const actionButton = isActionable(appointment)
+                  ? '<button class="inline-button" data-complete="' + appointment.id + '">Marcar cumplida</button>'
+                  : '<button class="inline-button" disabled>Sin acciones</button>';
+
+                return '<tr>' +
+                  '<td><strong>' + escapeHtml(formatTime(appointment.startAt)) + '</strong><br /><span style="color:#94a3b8; font-size:12px;">' + escapeHtml(formatDateTime(appointment.startAt)) + '</span></td>' +
+                  '<td><strong>' + escapeHtml(appointment.fullName || 'Sin nombre') + '</strong><br /><span style="color:#94a3b8; font-size:12px;">' + escapeHtml(appointment.phone || '') + '</span></td>' +
+                  '<td>' + escapeHtml(appointment.businessName || '-') + '</td>' +
+                  '<td><span class="badge ' + escapeHtml(badgeClass) + '">' + escapeHtml(statusLabel(appointment.status)) + '</span></td>' +
+                  '<td>' + actionButton + '</td>' +
+                '</tr>';
+              }).join('');
+            }
+
+            dom.appointmentsSummary.textContent = filtered.length + ' cita(s) mostradas de ' + todayAppointments.length + ' para hoy (' + config.todayKey + ').';
+          }
+
+          function renderCustomers() {
+            const search = normalizeText(dom.customerSearch.value);
+            const filtered = state.customers.filter((customer) => {
+              const haystack = [customer.fullName, customer.businessName, customer.phone, customer.nit].join(' ');
+              return normalizeText(haystack).includes(search);
+            });
+
+            if (filtered.length === 0) {
+              dom.customersList.innerHTML = '<div class="empty">No hay clientes que coincidan con el filtro.</div>';
+            } else {
+              dom.customersList.innerHTML = filtered.map((customer) => {
+                return '<article class="client-card">' +
+                  '<strong>' + escapeHtml(customer.fullName || 'Sin nombre') + '</strong>' +
+                  '<div class="meta">Empresa: ' + escapeHtml(customer.businessName || '-') + '</div>' +
+                  '<div class="meta">Teléfono: ' + escapeHtml(customer.phone || '-') + '</div>' +
+                  '<div class="meta">NIT: ' + escapeHtml(customer.nit || '-') + '</div>' +
+                '</article>';
+              }).join('');
+            }
+
+            dom.customersSummary.textContent = filtered.length + ' cliente(s) mostrados de ' + state.customers.length + '.';
+          }
+
+          async function loadData() {
+            state.loading = true;
+            dom.refreshButton.disabled = true;
+            dom.appointmentsError.hidden = true;
+            dom.customersError.hidden = true;
+
+            try {
+              const [appointmentsResponse, customersResponse] = await Promise.all([
+                fetch('/api/appointments'),
+                fetch('/api/customers')
+              ]);
+
+              if (!appointmentsResponse.ok) {
+                throw new Error('No se pudieron cargar las citas.');
+              }
+
+              if (!customersResponse.ok) {
+                throw new Error('No se pudieron cargar los clientes.');
+              }
+
+              const appointmentsPayload = await appointmentsResponse.json();
+              const customersPayload = await customersResponse.json();
+
+              state.appointments = Array.isArray(appointmentsPayload.data) ? appointmentsPayload.data : [];
+              state.customers = Array.isArray(customersPayload.data) ? customersPayload.data : [];
+
+              renderAppointments();
+              renderCustomers();
+            } catch (error) {
+              const message = error instanceof Error ? error.message : 'Error inesperado';
+              dom.appointmentsError.textContent = message;
+              dom.customersError.textContent = message;
+              dom.appointmentsError.hidden = false;
+              dom.customersError.hidden = false;
+              dom.appointmentsBody.innerHTML = '<tr><td colspan="5"><div class="empty">No se pudo cargar la información.</div></td></tr>';
+              dom.customersList.innerHTML = '<div class="empty">No se pudo cargar la información.</div>';
+            } finally {
+              state.loading = false;
+              dom.refreshButton.disabled = false;
+            }
+          }
+
+          async function markCompleted(appointmentId) {
+            const appointment = state.appointments.find((item) => Number(item.id) === Number(appointmentId));
+
+            if (!appointment) {
+              return;
+            }
+
+            const response = await fetch('/api/appointments/' + appointmentId, {
+              method: 'PUT',
+              headers: {
+                'Content-Type': 'application/json'
+              },
+              body: JSON.stringify({
+                customerId: appointment.customerId,
+                appointmentDate: appointment.appointmentDate,
+                appointmentHour: appointment.appointmentHour,
+                status: 'completed'
+              })
+            });
+
+            if (!response.ok) {
+              const payload = await response.json().catch(function() { return {}; });
+              throw new Error(payload.error || 'No se pudo marcar la cita como cumplida.');
+            }
+
+            await loadData();
+          }
+
+          dom.refreshButton.addEventListener('click', loadData);
+          dom.appointmentSearch.addEventListener('input', renderAppointments);
+          dom.customerSearch.addEventListener('input', renderCustomers);
+          dom.appointmentsBody.addEventListener('click', function(event) {
+            const target = event.target;
+
+            if (!(target instanceof HTMLElement)) {
+              return;
+            }
+
+            const button = target.closest('[data-complete]');
+            if (!button) {
+              return;
+            }
+
+            const appointmentId = button.getAttribute('data-complete');
+            if (!appointmentId) {
+              return;
+            }
+
+            markCompleted(appointmentId).catch(function(error) {
+              alert(error instanceof Error ? error.message : 'No se pudo actualizar la cita.');
+            });
+          });
+
+          loadData().catch(function(error) {
+            alert(error instanceof Error ? error.message : 'No se pudo iniciar el panel.');
+          });
+        </script>
+      </body>
+    </html>
+  `;
+}
+
 async function readJsonBody(request: IncomingMessage): Promise<Record<string, unknown>> {
   const chunks: Buffer[] = [];
 
@@ -530,6 +1218,11 @@ export function startApiServer(): Promise<Server> {
       try {
         if (request.method === 'GET' && url.pathname === '/health') {
           sendJson(response, 200, { ok: true });
+          return;
+        }
+
+        if (request.method === 'GET' && (url.pathname === '/' || url.pathname === '/dashboard')) {
+          sendHtml(response, 200, await buildDashboardPage());
           return;
         }
 
