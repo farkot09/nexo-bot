@@ -1,127 +1,304 @@
-# nexo-bot
+# 🤖 Nexo Bot
 
-Bot de turnos por WhatsApp construido con Node.js, TypeScript, whatsapp-web.js y SQLite local.
+**Bot de turnos por WhatsApp** construido con Node.js, TypeScript, whatsapp-web.js y SQLite.
 
-## Qué resuelve
+Permite a tus clientes agendar, cancelar y recibir recordatorios de citas directamente desde WhatsApp, con un panel web incluido para gestión interna.
 
-- Registra una sola vez por usuario: nombre, NIT y razón social.
-- Permite solicitar un turno por fecha y hora.
-- Valida capacidad por hora con una variable de entorno.
-- Limita cuántos turnos puede tomar un usuario por día con otra variable de entorno.
-- Envía recordatorios automáticos 30, 20 y 5 minutos antes del turno.
-- Permite cancelar turnos.
+![Nexo Bot — Panel operativo](project-images/img1.png)
 
-## Variables de entorno
+---
 
-Copia `.env.example` a `.env` y ajusta estos valores:
+## ✨ Características
 
-- `TURN_CAPACITY_PER_HOUR`: capacidad por hora. Valor sugerido: `5`.
-- `MAX_TURNS_PER_USER_PER_DAY`: máximo de turnos por usuario y día. Valor sugerido: `1`.
-- `APP_TIMEZONE`: zona horaria usada para agendar y mostrar turnos.
-- `APP_PORT`: puerto HTTP donde expone la API JSON básica.
-- `APPOINTMENT_WEEKDAY_HOURS`: rangos de horas para lunes a viernes. Valor sugerido: `08:00-11:00,14:00-17:00`.
-- `APPOINTMENT_SATURDAY_HOURS`: rangos de horas para sábado. Valor sugerido: `08:00-11:00`.
-- `APPOINTMENT_SUNDAY_HOURS`: rangos de horas para domingo. Valor sugerido: vacío para no mostrar disponibilidad.
-- `SQLITE_PATH`: ruta del archivo local de la base de datos.
+- 📲 **Registro automático** — el bot solicita nombre, NIT y razón social una sola vez por usuario.
+- 📅 **Agendamiento por WhatsApp** — el cliente elige fecha y hora en formato `AAAA-MM-DD HH:00`.
+- ⏰ **Recordatorios automáticos** — 30, 20 y 5 minutos antes de cada cita.
+- 🚫 **Validación de cupo** — controla la capacidad por hora y el máximo de turnos diarios por usuario.
+- ❌ **Cancelación** — los clientes pueden cancelar sus propios turnos.
+- 🔢 **Numeración diaria** — turnos enumerados desde `001` cada día.
+- 🌐 **Panel web local** — visualiza citas del día, clientes y marca citas como cumplidas desde el navegador.
+- 🔑 **QR desde el navegador** — escanea el código QR de WhatsApp desde `http://localhost:3000/api/whatsapp/qr`.
+- 📡 **API REST completa** — endpoints JSON con CORS para consumo externo.
 
-## Panel web local
+---
 
-La API HTTP también expone una página en `http://localhost:3000/` y `http://localhost:3000/dashboard` para operar el bot desde el navegador.
+## 📋 Requisitos previos
 
-Desde ese panel puedes:
+Antes de empezar, asegúrate de tener instalado lo siguiente:
 
-- ver las citas del día,
-- revisar el listado de clientes,
-- marcar una cita como cumplida.
+| Herramienta | Versión mínima | Notas |
+|---|---|---|
+| **Node.js** | `18.x` o superior | [Descargar Node.js](https://nodejs.org/) |
+| **npm** | `9.x` o superior | Viene incluido con Node.js |
+| **Google Chrome** | Última versión estable | Requerido por `whatsapp-web.js` / Puppeteer |
 
-El panel consume directamente los endpoints JSON existentes:
+> **Nota:** El bot usa `whatsapp-web.js` que controla una instancia de Chrome con Puppeteer. Chrome debe estar instalado en el sistema.
 
-- `GET /api/customers`
-- `GET /api/appointments`
-- `PUT /api/appointments/:id`
+---
 
-## Estados de las citas
+## 🚀 Instalación paso a paso
 
-Las citas trabajan con estos estados:
+### 1. Clonar el repositorio
 
-- `pending`: se asigna al crear la cita,
-- `completed`: lo marca manualmente el usuario desde el panel,
-- `expired`: se asigna automáticamente 1 hora después de la hora programada,
-- `canceled`: se usa para cancelaciones manuales.
+```bash
+git clone https://github.com/tu-usuario/nexo-bot.git
+cd nexo-bot
+```
 
-Las citas vencidas dejan de recibir recordatorios y ya no cuentan como activas.
+### 2. Instalar dependencias
 
-## Numeración diaria
+```bash
+npm install
+```
 
-Cada día los turnos se enumeran de forma secuencial desde `001`.
+### 3. Configurar las variables de entorno
 
-- El número se guarda en la cita para poder buscarlo en el panel.
-- El panel web permite filtrar por ese número junto con cliente, empresa, teléfono y estado.
-- La secuencia se reinicia cada día.
+Copia el archivo de ejemplo y edítalo con tus valores:
 
-## Cómo ejecutar
+```bash
+cp .env.example .env
+```
 
-1. Instala dependencias:
+En **Windows (PowerShell)**:
 
-   ```bash
-   npm install
-   ```
+```powershell
+Copy-Item .env.example .env
+```
 
-2. Crea el archivo `.env` a partir de `.env.example`.
+Abre `.env` y ajusta los valores según tu necesidad:
 
-3. Ejecuta el bot en modo desarrollo:
+```env
+# Puerto donde corre la API y el panel web
+APP_PORT=3000
 
-   ```bash
-   npm run dev
-   ```
+# Zona horaria para fechas y recordatorios
+APP_TIMEZONE=America/Bogota
 
-4. Escanea el QR que aparecerá en la terminal.
+# Máximo de citas que se pueden agendar en una misma hora
+TURN_CAPACITY_PER_HOUR=5
 
-5. La API HTTP quedará disponible en `http://localhost:3000` por defecto.
+# Máximo de citas por usuario por día
+MAX_TURNS_PER_USER_PER_DAY=1
 
-## API básica
+# Horarios disponibles para citas (lunes a viernes)
+APPOINTMENT_WEEKDAY_HOURS=08:00-11:00,14:00-17:00
 
-La app expone endpoints JSON sencillos para consultar y administrar los datos locales:
+# Horarios disponibles para citas (sábado)
+APPOINTMENT_SATURDAY_HOURS=08:00-11:00
 
-- `GET /health`
-- `GET /api/whatsapp/qr`
-- `GET /api/customers`
-- `POST /api/customers`
-- `GET /api/customers/:id`
-- `PUT /api/customers/:id`
-- `DELETE /api/customers/:id`
-- `GET /api/appointments`
-- `POST /api/appointments`
-- `GET /api/appointments/:id`
-- `PUT /api/appointments/:id`
-- `DELETE /api/appointments/:id`
+# Horarios disponibles para citas (domingo) — vacío = sin disponibilidad
+APPOINTMENT_SUNDAY_HOURS=
 
-Todas las respuestas van en JSON y aceptan CORS para consumo desde frontend.
-`GET /api/whatsapp/qr` devuelve una página HTML con el QR actual listo para escanear.
+# Ruta del archivo SQLite (se crea automáticamente)
+SQLITE_PATH=data/nexo-bot.sqlite
 
-## Flujo del bot
+# ID del cliente de WhatsApp (útil si ejecutas múltiples instancias)
+WHATSAPP_CLIENT_ID=nexo-bot
+```
 
-1. El usuario escribe `turno`.
-2. Si todavía no existe su ficha, el bot pide nombre, NIT y razón social.
-3. El bot pide fecha y hora en formato `AAAA-MM-DD HH:00`.
-4. El sistema valida si hay cupo y si el usuario ya excedió su límite diario.
-5. Si todo está correcto, guarda el turno y crea los recordatorios.
+### 4. Ejecutar en modo desarrollo
 
-## Tablas propuestas
+```bash
+npm run dev
+```
 
-La aplicación crea estas tablas al iniciar dentro del archivo SQLite local:
+### 5. Vincular WhatsApp
 
-- `customers`: datos del usuario/empresa.
-- `appointments`: turnos reservados.
-- `appointment_reminders`: recordatorios programados.
-- `conversation_sessions`: estado de la conversación de WhatsApp.
+Al iniciar, verás un **código QR en la terminal**. Escanéalo desde tu teléfono:
 
-## Siguiente mejora recomendada
+1. Abre **WhatsApp** en tu celular.
+2. Ve a **Configuración → Dispositivos vinculados → Vincular dispositivo**.
+3. Escanea el QR de la terminal.
 
-La primera versión ya soporta el flujo principal. Después conviene agregar:
+También puedes escanear el QR desde el navegador visitando:
 
-- lista de turnos disponibles por día,
-- reprogramación,
-- panel administrativo,
-- métricas y auditoría,
-- persistencia de sesiones de conversación más avanzada si vas a escalar a varios agentes.
+```
+http://localhost:3000/api/whatsapp/qr
+```
+
+### 6. ¡Listo!
+
+El bot ya está activo. El panel web estará disponible en:
+
+```
+http://localhost:3000
+```
+
+---
+
+## 🏗️ Scripts disponibles
+
+| Script | Comando | Descripción |
+|---|---|---|
+| **Desarrollo** | `npm run dev` | Ejecuta con hot-reload usando `tsx watch` |
+| **Build** | `npm run build` | Compila TypeScript a JavaScript en `dist/` |
+| **Producción** | `npm start` | Ejecuta la versión compilada desde `dist/` |
+| **Type check** | `npm run typecheck` | Verifica tipos sin compilar |
+
+Para ejecutar en **producción**:
+
+```bash
+npm run build
+npm start
+```
+
+---
+
+## 📁 Estructura del proyecto
+
+```
+nexo-bot/
+├── src/
+│   ├── index.ts                 # Punto de entrada principal
+│   ├── api/
+│   │   └── server.ts            # Servidor HTTP, API REST y panel web
+│   ├── bot/
+│   │   └── whatsapp.ts          # Cliente de WhatsApp y manejo de mensajes
+│   ├── config/
+│   │   └── env.ts               # Validación de variables de entorno (Zod)
+│   ├── db/
+│   │   ├── pool.ts              # Conexión a SQLite (better-sqlite3)
+│   │   └── schema.ts            # Creación de tablas al inicio
+│   ├── models/
+│   │   └── conversation.ts      # Modelo de sesión de conversación
+│   ├── services/
+│   │   ├── appointment.service.ts   # Lógica de citas
+│   │   ├── conversation.service.ts  # Manejo de estado de conversación
+│   │   ├── customer.service.ts      # Gestión de clientes
+│   │   └── reminder.service.ts      # Recordatorios automáticos
+│   ├── state/
+│   │   └── whatsapp-qr.ts       # Estado global del QR de WhatsApp
+│   └── utils/
+│       └── datetime.ts          # Utilidades de fecha y zona horaria
+├── data/                        # Base de datos SQLite (se crea automáticamente)
+├── project-images/              # Capturas del proyecto
+├── .env.example                 # Plantilla de variables de entorno
+├── package.json
+└── tsconfig.json
+```
+
+---
+
+## 🌐 API REST
+
+Todos los endpoints responden en JSON y aceptan CORS.
+
+### Salud
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/health` | Estado del servidor |
+
+### WhatsApp
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/whatsapp/qr` | Página HTML con el QR para vincular |
+
+### Clientes
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/customers` | Listar todos los clientes |
+| `POST` | `/api/customers` | Crear un cliente |
+| `GET` | `/api/customers/:id` | Obtener un cliente por ID |
+| `PUT` | `/api/customers/:id` | Actualizar un cliente |
+| `DELETE` | `/api/customers/:id` | Eliminar un cliente |
+
+### Citas
+
+| Método | Ruta | Descripción |
+|---|---|---|
+| `GET` | `/api/appointments` | Listar todas las citas |
+| `POST` | `/api/appointments` | Crear una cita |
+| `GET` | `/api/appointments/:id` | Obtener una cita por ID |
+| `PUT` | `/api/appointments/:id` | Actualizar una cita |
+| `DELETE` | `/api/appointments/:id` | Eliminar una cita |
+
+---
+
+## 💬 Flujo del bot
+
+```
+Usuario escribe "turno"
+        │
+        ▼
+┌─ ¿Cliente registrado? ─┐
+│                         │
+│ NO                      │ SÍ
+▼                         ▼
+Solicita nombre,     Solicita fecha y hora
+NIT y razón social   (AAAA-MM-DD HH:00)
+│                         │
+└────────┬────────────────┘
+         ▼
+   Valida cupo por hora
+   y límite diario del usuario
+         │
+    ┌────┴────┐
+    │         │
+  ERROR     OK
+    │         │
+    ▼         ▼
+ Informa   Guarda turno
+ al user   y crea recordatorios
+```
+
+---
+
+## 📊 Estados de las citas
+
+| Estado | Descripción |
+|---|---|
+| `pending` | Asignado al crear la cita |
+| `completed` | Marcado manualmente desde el panel web |
+| `expired` | Asignado automáticamente 1 hora después de la hora programada |
+| `canceled` | Cancelación manual por el usuario o desde la API |
+
+Las citas vencidas (`expired`) dejan de recibir recordatorios y no cuentan como activas.
+
+---
+
+## 🗄️ Base de datos
+
+La aplicación crea automáticamente estas tablas en el archivo SQLite al iniciar:
+
+| Tabla | Propósito |
+|---|---|
+| `customers` | Datos del usuario/empresa (nombre, NIT, razón social, teléfono) |
+| `appointments` | Turnos reservados con estado, fecha, hora y número diario |
+| `appointment_reminders` | Recordatorios programados (30, 20 y 5 min antes) |
+| `conversation_sessions` | Estado de la conversación activa de WhatsApp por usuario |
+
+---
+
+## 🛠️ Stack tecnológico
+
+| Tecnología | Uso |
+|---|---|
+| [TypeScript](https://www.typescriptlang.org/) | Lenguaje principal |
+| [Node.js](https://nodejs.org/) | Runtime |
+| [whatsapp-web.js](https://github.com/pedroslopez/whatsapp-web.js) | Integración con WhatsApp |
+| [Puppeteer](https://pptr.dev/) | Control del navegador para WhatsApp |
+| [better-sqlite3](https://github.com/WiseLibs/better-sqlite3) | Base de datos local |
+| [Luxon](https://moment.github.io/luxon/) | Manejo de fechas y zonas horarias |
+| [Zod](https://zod.dev/) | Validación de variables de entorno |
+| [tsx](https://github.com/privatenumber/tsx) | Ejecución de TypeScript en desarrollo |
+
+---
+
+## 🤝 Contribuir
+
+¡Las contribuciones son bienvenidas! Si quieres aportar al proyecto:
+
+1. Haz un **fork** del repositorio.
+2. Crea una rama para tu feature: `git checkout -b feature/mi-mejora`.
+3. Haz commit de tus cambios: `git commit -m "Agrega mi mejora"`.
+4. Sube tu rama: `git push origin feature/mi-mejora`.
+5. Abre un **Pull Request**.
+
+---
+
+## 📜 Licencia
+
+Este proyecto es de código abierto. Consulta el archivo [LICENSE](LICENSE) para más detalles.
